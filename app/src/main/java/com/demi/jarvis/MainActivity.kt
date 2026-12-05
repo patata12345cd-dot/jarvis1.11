@@ -248,8 +248,8 @@ class MainActivity : Activity() {
         })
         root.addView(setup)
 
-        // JARVIS CORE: configuración del backend seguro de Gemini
-        val aiCard = card("JARVIS CORE · Groq + SearXNG", "La clave de Gemini vive en tu servidor, nunca dentro del APK. Pegá la URL HTTPS de tu backend Groq + SearXNG.")
+        // JARVIS CORE: configuración del backend seguro de Groq
+        val aiCard = card("JARVIS CORE · Groq + SearXNG", "La clave de Groq vive en tu servidor, nunca dentro del APK. Pegá la URL HTTPS de tu backend Groq + SearXNG.")
         val aiPrefs = getSharedPreferences("jarvis_ai", MODE_PRIVATE)
         val backendField = field("https://jarvis-ultra-core.onrender.com").apply {
             setText(aiPrefs.getString("backend_url", "") ?: "")
