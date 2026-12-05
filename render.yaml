@@ -6,13 +6,13 @@ services:
     buildCommand: npm install
     startCommand: npm start
     envVars:
-      - key: GEMINI_API_KEY
+      - key: GROQ_API_KEY
         sync: false
       - key: JARVIS_ACCESS_TOKEN
         sync: false
-      - key: GEMINI_MODEL
-        value: gemini-3.8-flash
-      - key: GEMINI_TTS_MODEL
-        value: gemini-2.5-flash-preview-tts
-      - key: GEMINI_TTS_VOICE
-        value: Charon
+      - key: GROQ_MODEL
+        value: llama-3.3-70b-versatile
+      - key: GROQ_VISION_MODEL
+        value: meta-llama/llama-4-scout-17b-16e-instruct
+      - key: SEARXNG_URL
+        sync: false
