@@ -1,0 +1,56 @@
+package com.demi.jarvis
+
+import android.content.Context
+import java.util.Locale
+
+/** Un idioma soportado: código, etiqueta de voz, nombre (para el menú), cómo se le llama al idioma al hablar, y cómo te trata. */
+data class Lang(val code: String, val tag: String, val label: String, val nameRx: String, val titles: List<String>)
+
+object Langs {
+    val all = listOf(
+        Lang("es", "es-AR", "Español", "espanol|spanish|castellano|espanhol|espagnol|spagnolo", listOf("Demi", "Dem", "Señora")),
+        Lang("en", "en-US", "English", "ingles|english|anglais|inglese", listOf("Demi", "Dem", "Ma'am")),
+        Lang("pt", "pt-BR", "Português", "portugues|portuguese|portugais|portoghese", listOf("Demi", "Dem", "Senhora")),
+        Lang("fr", "fr-FR", "Français", "frances|french|francais|francese", listOf("Demi", "Dem", "Madame")),
+        Lang("it", "it-IT", "Italiano", "italiano|italian|italien", listOf("Demi", "Dem", "Signora")),
+    )
+
+    private fun prefs(c: Context) = c.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
+    fun current(c: Context): Lang = prefs(c).getString("lang", "es").let { code -> all.firstOrNull { it.code == code } ?: all[0] }
+    fun save(c: Context, code: String) { prefs(c).edit().putString("lang", code).apply() }
+    fun locale(l: Lang): Locale = Locale.forLanguageTag(l.tag)
+}
+
+/** Frases de Jarvis. Orden de cada fila: es, en, pt, fr, it. El último %s siempre es cómo te trata. */
+object S {
+    private val m: Map<String, List<String>> = mapOf(
+        "online" to listOf("Jarvis en línea, %s.", "Jarvis online, %s.", "Jarvis online, %s.", "Jarvis en ligne, %s.", "Jarvis online, %s."),
+        "listen" to listOf("Dime, %s.", "Yes, %s?", "Pois não, %s.", "Je vous écoute, %s.", "Dimmi, %s."),
+        "done" to listOf("Listo, %s.", "Done, %s.", "Pronto, %s.", "C'est fait, %s.", "Fatto, %s."),
+        "acc" to listOf("Activa el servicio de accesibilidad de Jarvis, %s.", "Please enable the Jarvis accessibility service, %s.", "Ative o serviço de acessibilidade do Jarvis, %s.", "Activez le service d'accessibilité de Jarvis, %s.", "Attiva il servizio di accessibilità di Jarvis, %s."),
+        "shot" to listOf("Captura lista, %s.", "Screenshot taken, %s.", "Captura feita, %s.", "Capture prête, %s.", "Screenshot fatto, %s."),
+        "opening" to listOf("Abriendo %s, %s.", "Opening %s, %s.", "Abrindo %s, %s.", "J'ouvre %s, %s.", "Apro %s, %s."),
+        "noapp" to listOf("No encontré la aplicación %s, %s.", "I couldn't find the app %s, %s.", "Não encontrei o aplicativo %s, %s.", "Je n'ai pas trouvé l'application %s, %s.", "Non ho trovato l'app %s, %s."),
+        "whattime" to listOf("¿A qué hora la pongo, %s?", "What time should I set it, %s?", "Para que horas, %s?", "À quelle heure, %s ?", "A che ora, %s?"),
+        "alarmset" to listOf("Alarma puesta a las %02d:%02d, %s.", "Alarm set for %02d:%02d, %s.", "Alarme definido para %02d:%02d, %s.", "Alarme réglée à %02d:%02d, %s.", "Sveglia impostata alle %02d:%02d, %s."),
+        "recording" to listOf("Grabando %d segundos, %s.", "Recording %d seconds, %s.", "Gravando %d segundos, %s.", "J'enregistre %d secondes, %s.", "Registro %d secondi, %s."),
+        "saved" to listOf("Nota guardada, %s.", "Voice note saved, %s.", "Nota salva, %s.", "Note enregistrée, %s.", "Nota salvata, %s."),
+        "searching" to listOf("Buscando, %s.", "Searching, %s.", "Pesquisando, %s.", "Je cherche, %s.", "Cerco, %s."),
+        "nosearch" to listOf("No encontré una respuesta directa, te abro el buscador, %s.", "No direct answer, opening the browser, %s.", "Sem resposta direta, abrindo o navegador, %s.", "Pas de réponse directe, j'ouvre le navigateur, %s.", "Nessuna risposta diretta, apro il browser, %s."),
+        "songq" to listOf("¿Qué canción quieres, %s?", "Which song, %s?", "Qual música, %s?", "Quelle chanson, %s ?", "Quale canzone, %s?"),
+        "playing" to listOf("Reproduciendo %s en YouTube Music, %s.", "Playing %s on YouTube Music, %s.", "Tocando %s no YouTube Music, %s.", "Je lance %s sur YouTube Music, %s.", "Riproduco %s su YouTube Music, %s."),
+        "songsearch" to listOf("Te abro la búsqueda de %s en YouTube Music, %s.", "Opening the search for %s on YouTube Music, %s.", "Abrindo a busca de %s no YouTube Music, %s.", "J'ouvre la recherche de %s sur YouTube Music, %s.", "Apro la ricerca di %s su YouTube Music, %s."),
+        "noperm" to listOf("Falta el permiso de llamadas, %s. Activalo desde la app.", "The phone permission is missing, %s. Enable it in the app.", "Falta a permissão de chamadas, %s. Ative no app.", "Permission d'appel manquante, %s. Activez-la dans l'app.", "Manca il permesso chiamate, %s. Attivalo nell'app."),
+        "answering" to listOf("Atendiendo, %s.", "Answering, %s.", "Atendendo, %s.", "Je décroche, %s.", "Rispondo, %s."),
+        "nocall" to listOf("No hay ninguna llamada para cortar, %s.", "There is no call to end, %s.", "Não há chamada para encerrar, %s.", "Aucun appel à terminer, %s.", "Nessuna chiamata da terminare, %s."),
+        "oldandroid" to listOf("Tu Android no permite cortar llamadas por voz, %s.", "Your Android doesn't allow ending calls by voice, %s.", "Seu Android não permite encerrar chamadas por voz, %s.", "Votre Android ne permet pas de raccrocher à la voix, %s.", "Il tuo Android non permette di chiudere le chiamate a voce, %s."),
+        "bye" to listOf("Hasta luego, %s. Para despertarme, abrí la app.", "Goodbye, %s. Open the app to wake me up.", "Até logo, %s. Abra o app para me acordar.", "Au revoir, %s. Ouvrez l'app pour me réveiller.", "A presto, %s. Apri l'app per svegliarmi."),
+        "langset" to listOf("Ahora hablo español, %s.", "Now speaking English, %s.", "Agora falo português, %s.", "Je parle français maintenant, %s.", "Ora parlo italiano, %s."),
+    )
+
+    fun t(l: Lang, key: String, vararg a: Any): String {
+        val row = m[key] ?: return key
+        val i = Langs.all.indexOf(l).coerceAtLeast(0)
+        return String.format(Locale.US, row[i], *a)
+    }
+}

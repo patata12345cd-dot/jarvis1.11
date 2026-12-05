@@ -25,6 +25,7 @@ class MainActivity : Activity() {
     private lateinit var list: LinearLayout
     private lateinit var status: TextView
     private lateinit var mainBtn: Button
+    private lateinit var langSpin: Spinner
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun shape(color: Int, radius: Int, stroke: Int = 0) = GradientDrawable().apply {
@@ -98,6 +99,25 @@ class MainActivity : Activity() {
         }
         root.addView(mainBtn)
 
+        // Idioma
+        val langCard = card("Idioma", "Jarvis escucha y habla en un idioma a la vez. También podés decir: \"Jarvis, speak English\".")
+        langSpin = Spinner(this).apply {
+            adapter = object : ArrayAdapter<String>(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, Langs.all.map { it.label }) {
+                override fun getView(p: Int, v: View?, parent: ViewGroup): View =
+                    (super.getView(p, v, parent) as TextView).apply { setTextColor(Color.WHITE) }
+            }
+            background = shape(0xFF091427.toInt(), 12, LINE); setPadding(dp(8), dp(6), dp(8), dp(6)); layoutParams = lp(10)
+            setSelection(Langs.all.indexOfFirst { it.code == Langs.current(this@MainActivity).code })
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                    Langs.save(this@MainActivity, Langs.all[pos].code)
+                }
+                override fun onNothingSelected(p: AdapterView<*>?) {}
+            }
+        }
+        langCard.addView(langSpin)
+        root.addView(langCard)
+
         // Configuración inicial
         val setup = card("Configuración inicial", "Hacelo una sola vez, en orden")
         setup.addView(ghost("1   Micrófono, notificaciones y llamadas") {
@@ -150,7 +170,10 @@ class MainActivity : Activity() {
         refresh()
     }
 
-    override fun onResume() { super.onResume(); updateStatus() }
+    override fun onResume() {
+        super.onResume(); updateStatus()
+        langSpin.setSelection(Langs.all.indexOfFirst { it.code == Langs.current(this).code })
+    }
 
     private fun updateStatus() {
         val on = JarvisService.running

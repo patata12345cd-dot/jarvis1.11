@@ -23,6 +23,32 @@ import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.*
 
+/** Palabras de cada comando en todos los idiomas (el texto llega en el idioma activo, pero se aceptan todas). */
+private object Rx {
+    const val OPEN = "abre|abrir|abri|abra|open|launch|ouvre|ouvrir|apri|aprire"
+    const val PLAY = "pon|ponme|poneme|pone|reproduce|reproduci|toca|escuchar|play|toque|coloca|reproduz|joue|mets|metti|riproduci|suona"
+    const val SEARCH = "busca|buscame|investiga|search|google|pesquisa|procura|cherche|recherche|cerca"
+
+    val langVerb = Regex("^(habla|hablame|hablar|speak|talk|answer|respond|fala|fale|falar|parle|parler|parla|parlare|cambia|change|muda|mude|passe|passa|idioma|language|langue|lingua)\\b")
+    val shutdown = Regex("\\b(apagate|apagarte|desactivate|descansa|goodbye|bye|chau|adios|tchau|adeus|shut down|shutdown|turn off|power off|desligate|eteins toi|eteins-toi|au revoir|spegniti|arrivederci|ciao)\\b")
+    val answer = Regex("\\b(atende|atiende|atender|contesta|contestar|answer|pick up|atenda|reponds|repondre|decroche|rispondi|rispondere)\\b")
+    val reject = Regex("\\b(rechaza|rechazar|colga|colgar|cuelga|decline|reject|hang up|hangup|recusa|recusar|rejette|raccroche|rifiuta|riaggancia)\\b")
+    val open = Regex("^($OPEN)\\b")
+    val openStrip = Regex("^($OPEN)\\s+(la |el |las |los |the |o |a |os |as |le |les |l'|il |lo |i )?(app |aplicacion |application |aplicativo |applicazione )?")
+    val alarm = Regex("alarm|sveglia|reveil|despertador|wake me")
+    val screenshot = Regex("captur|capture|cattura|screenshot|clipea|clip that|clip it")
+    val voiceNote = Regex("nota de voz|voice note|voice memo|note vocale|memo vocal|nota vocale|graba|grava|enregistre|registra")
+    val play = Regex("^($PLAY)\\b")
+    val songStrip = Regex("^($PLAY)\\s+(la cancion |el tema |la musica de |musica de |the song |the track |song |a musica |a cancao |la chanson |la canzone )?")
+    val songTail = Regex("\\s+(en|on|no|dans|sur|su)\\s+(you ?tube music|yt music|youtube|you tube)$")
+    val search = Regex("^($SEARCH)\\b")
+    val searchStrip = Regex("^($SEARCH)( en internet| on the web| online| na internet| sur internet| su internet)?( sobre| acerca de| about| for| sur| su)?\\s*")
+    val question = Regex("^(que|quien|cual|cuales|cuando|donde|como|cuanto|cuantos|what|who|which|when|where|how|qual|quem|quando|onde|quanto|quel|quelle|qui|comment|combien|chi|quale|dove|come)\\s+(es|son|fue|era|mide|pesa|is|are|was|were|e|sao|foi|est|sont|et|sono)?\\s*(el|la|los|las|un|una|the|a|an|o|os|as|le|les|il|lo|i)?\\s*")
+    val pm = Regex("\\b(tarde|noche|pm|p m|noite|soir|sera|evening|night|afternoon|pomeriggio)\\b")
+    val time = Regex("(\\d{1,2})(?:[:.](\\d{2})|\\s+(?:y|e|et)\\s+(media|meia|demie|mezza|cuarto|quarto|quart)|\\s+(\\d{2}))?")
+    val duration = Regex("(\\d+)\\s*(seg|sec|min)")
+}
+
 class JarvisService : Service(), TextToSpeech.OnInitListener {
     private val handler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
@@ -33,6 +59,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     private var recording = false
     private var awaiting = false      // dijo "Jarvis" solo, espera la orden
     private var alive = true
+    private var shutdownAfter = false // se apaga cuando termine de despedirse
     private val wake = Regex("\\b(jarvis|yarvis|jarbis|garvis|harvis|jarves|yarvi)\\b")
     private lateinit var audio: AudioManager
     private val beepStreams = intArrayOf(AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_SYSTEM)
@@ -40,8 +67,12 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         val d = if (on) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE
         beepStreams.forEach { runCatching { audio.adjustStreamVolume(it, d, 0) } }
     }
-    private val names = listOf("Demi", "Dem", "Señora")
-    private fun n() = names.random()
+
+    // ---------- Idioma ----------
+    private val lang: Lang get() = Langs.current(this)
+    private fun n() = lang.titles.random()
+    /** Frase traducida; el tratamiento (Demi, Dem, Señora...) se agrega al final. */
+    private fun tr(key: String, vararg a: Any): String = S.t(lang, key, *a, n())
 
     companion object { @Volatile var running = false }
 
@@ -53,8 +84,8 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         val ch = "jarvis"
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(ch, "Jarvis", NotificationManager.IMPORTANCE_LOW))
-        val notif = Notification.Builder(this, ch).setContentTitle("Jarvis escuchando")
-            .setContentText("Di \"Jarvis\" y tu orden").setSmallIcon(android.R.drawable.ic_btn_speak_now)
+        val notif = Notification.Builder(this, ch).setContentTitle("Jarvis")
+            .setContentText("Jarvis").setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             .build()
         if (Build.VERSION.SDK_INT >= 29) startForeground(1, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
@@ -69,15 +100,20 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         ttsReady = status == TextToSpeech.SUCCESS
-        tts?.language = Locale("es", "AR")
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
             override fun onDone(id: String?) { resume() }
             @Deprecated("Deprecated in Java")
             override fun onError(id: String?) { resume() }
-            fun resume() { handler.post { speaking = false; overlay.orb(if (awaiting) 1 else 0); startListening() } }
+            fun resume() {
+                handler.post {
+                    speaking = false
+                    if (shutdownAfter) stopSelf()
+                    else { overlay.orb(if (awaiting) 1 else 0); startListening() }
+                }
+            }
         })
-        say("Jarvis en línea, ${n()}.")
+        say(tr("online"))
     }
 
     override fun onDestroy() {
@@ -107,7 +143,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
             r.setRecognitionListener(listener)
             r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-AR")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang.tag)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
             })
@@ -145,27 +181,29 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         }
         awaiting = false
         overlay.showUser(raw)
-        if (cmd.isEmpty()) { awaiting = true; say("Dime, ${n()}."); return }
+        if (cmd.isEmpty()) { awaiting = true; say(tr("listen")); return }
         run(cmd)
     }
 
     private fun run(cmd: String) {
         // 1) comandos personalizados (editables en la app)
         CommandStore.all(this).firstOrNull { cmd.contains(norm(it.trigger)) }?.let { exec(it, cmd); return }
-        // 2) comandos básicos
+        // 2) comandos básicos, en cualquier idioma
+        val target = Langs.all.firstOrNull { Regex("\\b(${it.nameRx})\\b").containsMatchIn(cmd) }
         when {
-            Regex("\\b(atende|atiende|atender|contesta|contestar)\\b").containsMatchIn(cmd) -> answerCall()
-            Regex("\\b(rechaza|rechazar|colga|colgar|cuelga)\\b").containsMatchIn(cmd) -> endCall()
-            Regex("^(abre|abrir|abri)\\b").containsMatchIn(cmd) -> openApp(cmd.replace(Regex("^(abre|abrir|abri)\\s+(la |el |las |los )?(app |aplicacion )?"), ""))
-            "alarma" in cmd -> setAlarm(cmd)
-            Regex("^(pon|ponme|poneme|pone|reproduce|reproduci|toca|escuchar)\\b").containsMatchIn(cmd) -> {
-                val song = cmd.replace(Regex("^(pon|ponme|poneme|pone|reproduce|reproduci|toca|escuchar)\\s+(la cancion |el tema |la musica de |musica de )?"), "")
-                    .replace(Regex("\\s+en\\s+(you ?tube music|yt music|youtube|you tube)$"), "").trim()
-                if (song.isEmpty()) say("¿Qué canción quieres, ${n()}?") else playSong(song)
+            target != null && Rx.langVerb.containsMatchIn(cmd) -> setLanguage(target)
+            Rx.shutdown.containsMatchIn(cmd) -> shutdown()
+            Rx.answer.containsMatchIn(cmd) -> answerCall()
+            Rx.reject.containsMatchIn(cmd) -> endCall()
+            Rx.open.containsMatchIn(cmd) -> openApp(cmd.replace(Rx.openStrip, ""))
+            Rx.alarm.containsMatchIn(cmd) -> setAlarm(cmd)
+            Rx.screenshot.containsMatchIn(cmd) -> screenshot()
+            Rx.voiceNote.containsMatchIn(cmd) -> voiceNote(cmd)
+            Rx.play.containsMatchIn(cmd) -> {
+                val song = cmd.replace(Rx.songStrip, "").replace(Rx.songTail, "").trim()
+                if (song.isEmpty()) say(tr("songq")) else playSong(song)
             }
-            Regex("captura|screenshot|clipea").containsMatchIn(cmd) -> screenshot()
-            Regex("nota de voz|graba").containsMatchIn(cmd) -> voiceNote(cmd)
-            Regex("^(busca|buscame|investiga)\\b").containsMatchIn(cmd) -> search(cmd.replace(Regex("^(busca|buscame|investiga)( en internet)?( sobre| acerca de)?\\s*"), ""))
+            Rx.search.containsMatchIn(cmd) -> search(cmd.replace(Rx.searchStrip, ""))
             else -> search(cmd) // cualquier pregunta -> internet
         }
     }
@@ -173,10 +211,10 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     private fun exec(c: Cmd, cmd: String) = when (c.action) {
         Action.SCREENSHOT -> screenshot()
         Action.OPEN_APP -> openApp(norm(c.param))
-        Action.HOME -> global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME, "Listo, ${n()}.")
-        Action.BACK -> global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK, "Listo, ${n()}.")
+        Action.HOME -> global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+        Action.BACK -> global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
         Action.VOICE_NOTE -> voiceNote(cmd)
-        Action.OPEN_URL -> { launch(Intent(Intent.ACTION_VIEW, Uri.parse(c.param))); say("Abriendo, ${n()}.") }
+        Action.OPEN_URL -> { launch(Intent(Intent.ACTION_VIEW, Uri.parse(c.param))); say(tr("done")) }
         Action.SPEAK -> say(c.param)
         Action.PLAY_SONG -> playSong(c.param.ifEmpty { cmd })
     }
@@ -184,17 +222,29 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     // ---------- Acciones ----------
     private fun launch(i: Intent) = startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
-    private fun global(a: Int, ok: String) {
+    private fun setLanguage(l: Lang) {
+        Langs.save(this, l.code)
+        say(tr("langset"))
+    }
+
+    /** Se despide y se apaga solo. Para volver a activarlo hay que abrir la app. */
+    private fun shutdown() {
+        shutdownAfter = true
+        say(tr("bye"))
+        handler.postDelayed({ stopSelf() }, if (ttsReady) 8000 else 300)
+    }
+
+    private fun global(a: Int) {
         val s = JarvisAccessibility.instance
-        if (s == null) say("Activa el servicio de accesibilidad de Jarvis, ${n()}.") else { s.performGlobalAction(a); say(ok) }
+        if (s == null) say(tr("acc")) else { s.performGlobalAction(a); say(tr("done")) }
     }
 
     private fun screenshot() {
-        val s = JarvisAccessibility.instance ?: return say("Activa el servicio de accesibilidad de Jarvis, ${n()}.")
+        val s = JarvisAccessibility.instance ?: return say(tr("acc"))
         overlay.setInvisible(true)
         handler.postDelayed({
             s.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)
-            handler.postDelayed({ overlay.setInvisible(false); say("Captura lista, ${n()}.") }, 1500)
+            handler.postDelayed({ overlay.setInvisible(false); say(tr("shot")) }, 1500)
         }, 400)
     }
 
@@ -204,8 +254,8 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         val app = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
             .firstOrNull { val l = norm(it.loadLabel(pm).toString()); l.length > 2 && (l.contains(q) || q.contains(l)) }
         val i = app?.let { pm.getLaunchIntentForPackage(it.activityInfo.packageName) }
-        if (i != null) { launch(i); say("Abriendo ${app.loadLabel(pm)}, ${n()}.") }
-        else say("No encontré la aplicación $q, ${n()}.")
+        if (i != null) { launch(i); say(tr("opening", app.loadLabel(pm).toString())) }
+        else say(tr("noapp", q))
     }
 
     private fun hasCallPermission() =
@@ -213,17 +263,17 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
 
     /** Atiende una llamada que está sonando. */
     private fun answerCall() {
-        if (!hasCallPermission()) return say("Falta el permiso de llamadas, ${n()}. Activalo desde la app.")
-        say("Atendiendo, ${n()}.")
+        if (!hasCallPermission()) return say(tr("noperm"))
+        say(tr("answering"))
         handler.postDelayed({ runCatching { getSystemService(TelecomManager::class.java).acceptRingingCall() } }, 1200)
     }
 
-    /** Rechaza la llamada que suena (o corta la actual, si el micrófono llegara a escuchar). */
+    /** Rechaza la llamada que suena. */
     private fun endCall() {
-        if (!hasCallPermission()) return say("Falta el permiso de llamadas, ${n()}. Activalo desde la app.")
-        if (Build.VERSION.SDK_INT < 28) return say("Tu Android no permite cortar llamadas por voz, ${n()}.")
+        if (!hasCallPermission()) return say(tr("noperm"))
+        if (Build.VERSION.SDK_INT < 28) return say(tr("oldandroid"))
         val ok = runCatching { getSystemService(TelecomManager::class.java).endCall() }.getOrDefault(false)
-        say(if (ok) "Listo, ${n()}." else "No hay ninguna llamada para cortar, ${n()}.")
+        say(if (ok) tr("done") else tr("nocall"))
     }
 
     /** Reproduce una canción concreta en YouTube Music (o abre su búsqueda si la app no responde). */
@@ -233,37 +283,36 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
             .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
             .putExtra(SearchManager.QUERY, q)
         try {
-            launch(i); say("Reproduciendo $q en YouTube Music, ${n()}.")
+            launch(i); say(tr("playing", q))
         } catch (e: Exception) {
             launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://music.youtube.com/search?q=" + URLEncoder.encode(q, "UTF-8"))))
-            say("Te abro la búsqueda de $q en YouTube Music, ${n()}.")
+            say(tr("songsearch", q))
         }
     }
 
     private fun setAlarm(cmd: String) {
-        val m = Regex("(\\d{1,2})(?:[:.](\\d{2})|\\s+y\\s+(media|cuarto)|\\s+(\\d{2}))?").find(cmd)
-            ?: return say("¿A qué hora la pongo, ${n()}?")
+        val m = Rx.time.find(cmd) ?: return say(tr("whattime"))
         var h = m.groupValues[1].toInt()
         val min = when {
             m.groupValues[2].isNotEmpty() -> m.groupValues[2].toInt()
-            m.groupValues[3] == "media" -> 30
-            m.groupValues[3] == "cuarto" -> 15
+            m.groupValues[3] in listOf("media", "meia", "demie", "mezza") -> 30
+            m.groupValues[3] in listOf("cuarto", "quarto", "quart") -> 15
             m.groupValues[4].isNotEmpty() -> m.groupValues[4].toInt()
             else -> 0
         }
-        if ((("tarde" in cmd) || ("noche" in cmd)) && h < 12) h += 12
+        if (Rx.pm.containsMatchIn(cmd) && h < 12) h += 12
         launch(Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, h)
             .putExtra(AlarmClock.EXTRA_MINUTES, min).putExtra(AlarmClock.EXTRA_SKIP_UI, true))
-        say("Alarma puesta a las %02d:%02d, ${n()}.".format(h, min))
+        say(tr("alarmset", h, min))
     }
 
     /** Graba N segundos (por defecto 30). Se pausa la escucha porque el micrófono es uno solo. */
     private fun voiceNote(cmd: String) {
-        val m = Regex("(\\d+)\\s*(segundo|minuto)").find(cmd)
-        val secs = m?.let { it.groupValues[1].toInt() * if (it.groupValues[2] == "minuto") 60 else 1 } ?: 30
+        val m = Rx.duration.find(cmd)
+        val secs = m?.let { it.groupValues[1].toInt() * if (it.groupValues[2] == "min") 60 else 1 } ?: 30
         val dir = getExternalFilesDir(Environment.DIRECTORY_MUSIC)
         val f = File(dir, "nota_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".m4a")
-        say("Grabando $secs segundos, ${n()}.")
+        say(tr("recording", secs))
         handler.postDelayed({
             recognizer?.cancel(); recording = true
             val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
@@ -273,18 +322,19 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
             r.setOutputFile(f.absolutePath); r.prepare(); r.start()
             handler.postDelayed({
                 runCatching { r.stop() }; r.release(); recording = false
-                say("Nota guardada, ${n()}.")
+                say(tr("saved"))
             }, secs * 1000L)
         }, 2500)
     }
 
-    /** Busca en Wikipedia (es). Si no hay resultado, abre el navegador con la búsqueda. */
+    /** Busca en Wikipedia en el idioma activo. Si no hay resultado, abre el navegador con la búsqueda. */
     private fun search(raw: String) {
-        val q = raw.replace(Regex("^(que|quien|cual|cuales|cuando|donde|como|cuanto|cuantos)( es| son| fue| era| mide| pesa)?( el| la| los| las| un| una)?\\s*"), "").trim()
-        say("Buscando, ${n()}.")
+        val code = lang.code
+        val q = raw.replace(Rx.question, "").trim()
+        say(tr("searching"))
         Thread {
             val answer = runCatching {
-                val url = "https://es.wikipedia.org/w/api.php?action=query&format=json&prop=extracts&exintro=1&explaintext=1" +
+                val url = "https://$code.wikipedia.org/w/api.php?action=query&format=json&prop=extracts&exintro=1&explaintext=1" +
                     "&generator=search&gsrlimit=1&gsrsearch=" + URLEncoder.encode(q.ifEmpty { raw }, "UTF-8")
                 val c = URL(url).openConnection() as HttpURLConnection
                 c.setRequestProperty("User-Agent", "JarvisApp/1.0"); c.connectTimeout = 8000; c.readTimeout = 8000
@@ -296,8 +346,8 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
             handler.post {
                 if (!answer.isNullOrBlank()) say("$answer ${n()}.")
                 else {
-                    launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + URLEncoder.encode(raw, "UTF-8"))))
-                    say("No encontré una respuesta directa, te abro el buscador, ${n()}.")
+                    launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?hl=$code&q=" + URLEncoder.encode(raw, "UTF-8"))))
+                    say(tr("nosearch"))
                 }
             }
         }.start()
@@ -308,6 +358,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         if (!ttsReady) return
         overlay.orb(2)
         speaking = true; recognizer?.cancel()
+        tts?.language = Langs.locale(lang)
         tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "u")
     }
 }
