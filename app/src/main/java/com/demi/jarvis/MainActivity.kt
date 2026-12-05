@@ -127,9 +127,9 @@ class MainActivity : Activity() {
 
         // Voz y palabra de activación
         val vPrefs = getSharedPreferences("jarvis", MODE_PRIVATE)
-        val voiceCard = card("Voz y nombre", "La voz natural usa Gemini a través de tu servidor (necesita internet). Si falla, Jarvis vuelve solo a la voz del sistema.")
+        val voiceCard = card("Voz y nombre", "La voz se genera con el motor TTS de Android. Elegí una voz instalada, perfil, tono y velocidad; no requiere conexión.")
         voiceCard.addView(Switch(this).apply {
-            text = "Voz natural (Gemini)"; setTextColor(Color.WHITE); textSize = 14f
+            text = "Voz personalizada (Android)"; setTextColor(Color.WHITE); textSize = 14f
             isChecked = vPrefs.getBoolean("natural", false); layoutParams = lp(12)
             setOnCheckedChangeListener { _, on ->
                 if (on && JarvisAiClient.backendUrl(this@MainActivity).isBlank()) {
@@ -137,6 +137,69 @@ class MainActivity : Activity() {
                     Toast.makeText(this@MainActivity, "Primero configurá el servidor en JARVIS CORE", Toast.LENGTH_LONG).show()
                 } else vPrefs.edit().putBoolean("natural", on).apply()
             }
+        })
+        val voicePrefs = getSharedPreferences("jarvis_voice", MODE_PRIVATE)
+        voiceCard.addView(text("Perfil de voz", 13f, MUTED).apply { setPadding(0, dp(12), 0, 0) })
+        val profileKeys = listOf("natural", "male", "female", "robotic")
+        val profileSpin = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("Natural", "Masculina", "Femenina", "Robótica"))
+            setSelection(profileKeys.indexOf(voicePrefs.getString("profile", "natural")).coerceAtLeast(0))
+            layoutParams = lp(6)
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    voicePrefs.edit().putString("profile", profileKeys[position]).putString("voice_name", "").apply()
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+            }
+        }
+        voiceCard.addView(profileSpin)
+        voiceCard.addView(text("Voz instalada", 13f, MUTED).apply { setPadding(0, dp(10), 0, 0) })
+        val voiceSpin = Spinner(this).apply { layoutParams = lp(6) }
+        voiceCard.addView(voiceSpin)
+        lateinit var voiceEngine: android.speech.tts.TextToSpeech
+        voiceEngine = android.speech.tts.TextToSpeech(this) { result ->
+            if (result == android.speech.tts.TextToSpeech.SUCCESS) {
+                val installed = voiceEngine.voices?.sortedBy { it.name } ?: emptyList()
+                val labels = listOf("Automática (perfil elegido)") + installed.map { "${it.name} · ${it.locale.displayName}" }
+                runOnUiThread {
+                    voiceSpin.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
+                    val saved = voicePrefs.getString("voice_name", "").orEmpty()
+                    voiceSpin.setSelection((installed.indexOfFirst { it.name == saved } + 1).coerceAtLeast(0))
+                    voiceSpin.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                        override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                            voicePrefs.edit().putString("voice_name", if (position == 0) "" else installed.getOrNull(position - 1)?.name.orEmpty()).apply()
+                        }
+                        override fun onNothingSelected(parent: AdapterView<*>?) {}
+                    }
+                }
+            }
+        }
+        voiceCard.addView(text("Tono", 13f, MUTED).apply { setPadding(0, dp(10), 0, 0) })
+        val pitchSeek = SeekBar(this).apply {
+            max = 100; progress = voicePrefs.getInt("pitch", 100) - 50; layoutParams = lp(2)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seek: SeekBar?, value: Int, user: Boolean) { if (user) voicePrefs.edit().putInt("pitch", value + 50).apply() }
+                override fun onStartTrackingTouch(seek: SeekBar?) {}
+                override fun onStopTrackingTouch(seek: SeekBar?) {}
+            })
+        }
+        voiceCard.addView(pitchSeek)
+        voiceCard.addView(text("Velocidad", 13f, MUTED).apply { setPadding(0, dp(8), 0, 0) })
+        val speedSeek = SeekBar(this).apply {
+            max = 100; progress = voicePrefs.getInt("speed", 100) - 50; layoutParams = lp(2)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seek: SeekBar?, value: Int, user: Boolean) { if (user) voicePrefs.edit().putInt("speed", value + 50).apply() }
+                override fun onStartTrackingTouch(seek: SeekBar?) {}
+                override fun onStopTrackingTouch(seek: SeekBar?) {}
+            })
+        }
+        voiceCard.addView(speedSeek)
+        voiceCard.addView(ghost("Probar voz") { 
+            val sample = "Hola. Soy JARVIS, tu asistente personal."
+            voiceEngine.setPitch((voicePrefs.getInt("pitch", 100) / 100f).coerceIn(0.5f, 1.5f))
+            voiceEngine.setSpeechRate((voicePrefs.getInt("speed", 100) / 100f).coerceIn(0.5f, 1.5f))
+            voiceEngine.voices?.firstOrNull { it.name == voicePrefs.getString("voice_name", "") }?.let { voiceEngine.voice = it }
+            voiceEngine.speak(sample, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "voice_preview")
         })
         val wakeField = field("Otra palabra para llamarlo (ej: oye Jarvis, Viernes)").apply { setText(vPrefs.getString("wakeWord", "")) }
         voiceCard.addView(wakeField)
@@ -191,9 +254,9 @@ class MainActivity : Activity() {
         root.addView(setup)
 
         // JARVIS CORE: configuración del backend seguro de Gemini
-        val aiCard = card("JARVIS CORE · Gemini", "La clave de Gemini vive en tu servidor, nunca dentro del APK. Pegá la URL HTTPS de tu backend.")
+        val aiCard = card("JARVIS CORE · Groq + SearXNG", "La clave de Gemini vive en tu servidor, nunca dentro del APK. Pegá la URL HTTPS de tu backend Groq + SearXNG.")
         val aiPrefs = getSharedPreferences("jarvis_ai", MODE_PRIVATE)
-        val backendField = field("https://tu-servidor.example.com").apply {
+        val backendField = field("https://jarvis-ultra-core.onrender.com").apply {
             setText(aiPrefs.getString("backend_url", "") ?: "")
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
         }
@@ -204,7 +267,7 @@ class MainActivity : Activity() {
         aiCard.addView(backendField)
         aiCard.addView(tokenField)
         aiCard.addView(Button(this).apply {
-            text = "Guardar conexión Gemini"; isAllCaps = false; stateListAnimator = null
+            text = "Guardar conexión JARVIS CORE"; isAllCaps = false; stateListAnimator = null
             setTextColor(Color.WHITE); background = gradient(0xFF29B6F6.toInt(), 0xFF1565C0.toInt()); layoutParams = lp(12)
             setOnClickListener {
                 val url = backendField.text.toString().trim().trimEnd('/')
