@@ -129,14 +129,9 @@ class MainActivity : Activity() {
         val vPrefs = getSharedPreferences("jarvis", MODE_PRIVATE)
         val voiceCard = card("Voz y nombre", "La voz se genera con el motor TTS de Android. Elegí una voz instalada, perfil, tono y velocidad; no requiere conexión.")
         voiceCard.addView(Switch(this).apply {
-            text = "Voz personalizada (Android)"; setTextColor(Color.WHITE); textSize = 14f
-            isChecked = vPrefs.getBoolean("natural", false); layoutParams = lp(12)
-            setOnCheckedChangeListener { _, on ->
-                if (on && JarvisAiClient.backendUrl(this@MainActivity).isBlank()) {
-                    isChecked = false
-                    Toast.makeText(this@MainActivity, "Primero configurá el servidor en JARVIS CORE", Toast.LENGTH_LONG).show()
-                } else vPrefs.edit().putBoolean("natural", on).apply()
-            }
+            text = "Activar personalización de voz"; setTextColor(Color.WHITE); textSize = 14f
+            isChecked = vPrefs.getBoolean("voice_custom", true); layoutParams = lp(12)
+            setOnCheckedChangeListener { _, on -> vPrefs.edit().putBoolean("voice_custom", on).apply() }
         })
         val voicePrefs = getSharedPreferences("jarvis_voice", MODE_PRIVATE)
         voiceCard.addView(text("Perfil de voz", 13f, MUTED).apply { setPadding(0, dp(12), 0, 0) })
