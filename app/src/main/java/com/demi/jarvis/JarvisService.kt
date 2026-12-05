@@ -5,6 +5,8 @@ import android.app.*
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.media.MediaRecorder
 import android.net.Uri
@@ -25,12 +27,13 @@ import java.util.*
 
 /** Palabras de cada comando en todos los idiomas (el texto llega en el idioma activo, pero se aceptan todas). */
 private object Rx {
-    const val OPEN = "abre|abrir|abri|abra|open|launch|ouvre|ouvrir|apri|aprire"
+    const val OPEN = "abre|abrir|abri|abrime|abra|lanza|ejecuta|inicia|open|launch|ouvre|ouvrir|apri|aprire"
     const val PLAY = "pon|ponme|poneme|pone|reproduce|reproduci|toca|escuchar|play|toque|coloca|reproduz|joue|mets|metti|riproduci|suona"
     const val SEARCH = "busca|buscame|investiga|search|google|pesquisa|procura|cherche|recherche|cerca"
 
     val langVerb = Regex("^(habla|hablame|hablar|speak|talk|answer|respond|fala|fale|falar|parle|parler|parla|parlare|cambia|change|muda|mude|passe|passa|idioma|language|langue|lingua)\\b")
-    val shutdown = Regex("\\b(apagate|apagarte|desactivate|descansa|goodbye|bye|chau|adios|tchau|adeus|shut down|shutdown|turn off|power off|desligate|eteins toi|eteins-toi|au revoir|spegniti|arrivederci|ciao)\\b")
+    val shutdown = Regex("\\b(apagate|apagarte|desactivate|descansa|goodbye|bye|chau|adios|tchau|adeus|desligate|eteins toi|eteins-toi|au revoir|spegniti|arrivederci|ciao)\\b")
+    val shutdownStrict = Regex("^(shut down|shutdown|turn off|power off)( please)?$")
     val answer = Regex("\\b(atende|atiende|atender|contesta|contestar|answer|pick up|atenda|reponds|repondre|decroche|rispondi|rispondere)\\b")
     val reject = Regex("\\b(rechaza|rechazar|colga|colgar|cuelga|decline|reject|hang up|hangup|recusa|recusar|rejette|raccroche|rifiuta|riaggancia)\\b")
     val open = Regex("^($OPEN)\\b")
@@ -47,6 +50,39 @@ private object Rx {
     val pm = Regex("\\b(tarde|noche|pm|p m|noite|soir|sera|evening|night|afternoon|pomeriggio)\\b")
     val time = Regex("(\\d{1,2})(?:[:.](\\d{2})|\\s+(?:y|e|et)\\s+(media|meia|demie|mezza|cuarto|quarto|quart)|\\s+(\\d{2}))?")
     val duration = Regex("(\\d+)\\s*(seg|sec|min)")
+
+    val recStop = Regex("^(para|parar|deja de|dejar de|deten|detener|termina|terminar|finaliza|finalizar|stop|end|ferma|fermare|arrete|arreter|pare|encerra|encerrar)\\b.*(grab|record|gravac|gravar|enregistr|registr)")
+    val recVerb = Regex("\\b(graba|grabar|grabame|grabacion|record|recording|gravar|grava|gravacao|enregistre|enregistrer|registra|registrare|registrazione)\\b")
+    val screenWord = Regex("\\b(pantalla|screen|tela|ecran|schermo)\\b")
+    val translate = Regex("^(traduce|traducir|traduci|traducime|translate|traduz|traduza|traduzir|traduis|traduire|tradurre)\\b")
+    val flash = Regex("\\b(linterna|flashlight|torch|lanterna|lampe torche|lanterne|flash)\\b")
+    val flashOn = Regex("\\b(enciende|encender|enciendela|prende|prender|prendela|activa|ativa|ativar|liga|ligar|allume|allumer|accendi|accendere|turn on|switch on|on)\\b")
+    val flashOff = Regex("\\b(apaga|apagar|apagala|desliga|desligar|eteins|eteindre|spegni|spegnere|turn off|switch off|off)\\b")
+    val volume = Regex("\\b(volumen|volume)\\b")
+    val volUp = Regex("\\b(sube|subi|subir|aumenta|aumentar|up|raise|increase|alza|alzar|augmente|augmenter|alta|mas|more|louder)\\b")
+    val volDown = Regex("\\b(baja|bajar|reduce|reducir|down|lower|decrease|diminui|diminuir|abaixa|abaixar|baisse|baisser|abbassa|abbassare|menos|less|quieter)\\b")
+    val mute = Regex("\\b(silencio|silencia|silenciar|mute|muet|muta|mudo)\\b")
+    val clock = Regex("(que hora es|what time is it|what is the time|que horas sao|qual e a hora|quelle heure est|che ora e|che ore sono)")
+
+    private fun cat(c: String) = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, c)
+    /** Apps "de sistema" que se piden por categoría o ajuste, sin importar la marca del teléfono. */
+    val aliases: List<Pair<Regex, () -> Intent>> = listOf(
+        Regex("\\b(ajustes|configuracion|configuraciones|settings|configuracoes|parametres|impostazioni)\\b") to { Intent(Settings.ACTION_SETTINGS) },
+        Regex("\\b(wifi|wi fi|wi-fi)\\b") to { Intent(Settings.ACTION_WIFI_SETTINGS) },
+        Regex("\\bbluetooth\\b") to { Intent(Settings.ACTION_BLUETOOTH_SETTINGS) },
+        Regex("\\b(camara|camera|fotocamera|appareil photo)\\b") to { Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA) },
+        Regex("\\b(galeria|gallery|galerie|galleria|fotos|photos|fotografias)\\b") to { cat(Intent.CATEGORY_APP_GALLERY) },
+        Regex("\\b(calculadora|calculator|calculatrice|calcolatrice)\\b") to { cat(Intent.CATEGORY_APP_CALCULATOR) },
+        Regex("\\b(calendario|calendar|agenda|calendrier)\\b") to { cat(Intent.CATEGORY_APP_CALENDAR) },
+        Regex("\\b(mapas|mapa|maps|carte|mappe)\\b") to { cat(Intent.CATEGORY_APP_MAPS) },
+        Regex("\\b(musica|music|musique)\\b") to { cat(Intent.CATEGORY_APP_MUSIC) },
+        Regex("\\b(mensajes|messages|sms|mensagens|messaggi)\\b") to { cat(Intent.CATEGORY_APP_MESSAGING) },
+        Regex("\\b(correo|email|e mail|mail|courriel)\\b") to { cat(Intent.CATEGORY_APP_EMAIL) },
+        Regex("\\b(navegador|browser|internet|navigateur|navigatore)\\b") to { cat(Intent.CATEGORY_APP_BROWSER) },
+        Regex("\\b(contactos|contacts|contatos|contatti)\\b") to { cat(Intent.CATEGORY_APP_CONTACTS) },
+        Regex("\\b(telefono|phone|telefone|dialer)\\b") to { Intent(Intent.ACTION_DIAL) },
+        Regex("\\b(reloj|clock|relogio|horloge|orologio)\\b") to { Intent(AlarmClock.ACTION_SHOW_ALARMS) },
+    )
 }
 
 class JarvisService : Service(), TextToSpeech.OnInitListener {
@@ -60,6 +96,10 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     private var awaiting = false      // dijo "Jarvis" solo, espera la orden
     private var alive = true
     private var shutdownAfter = false // se apaga cuando termine de despedirse
+    private var forceListen = false   // escucha una sola orden aunque suene música (botón de la notificación)
+    private var holdUntil = 0L        // no escuchar hasta esta hora (tras poner música)
+    private var lastSpokeAt = 0L
+    private fun musicMode() = getSharedPreferences("jarvis", MODE_PRIVATE).getBoolean("musicMode", true)
     private val wake = Regex("\\b(jarvis|yarvis|jarbis|garvis|harvis|jarves|yarvi)\\b")
     private lateinit var audio: AudioManager
     private val beepStreams = intArrayOf(AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_SYSTEM)
@@ -78,6 +118,11 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
 
     override fun onBind(i: Intent?): IBinder? = null
 
+    override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
+        if (i?.action == "LISTEN_NOW") listenNow()
+        return super.onStartCommand(i, flags, startId)
+    }
+
     override fun onCreate() {
         super.onCreate()
         running = true
@@ -87,6 +132,12 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         val notif = Notification.Builder(this, ch).setContentTitle("Jarvis")
             .setContentText("Jarvis").setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+            .addAction(
+                Notification.Action.Builder(
+                    android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_btn_speak_now), "Hablar",
+                    PendingIntent.getService(this, 1, Intent(this, JarvisService::class.java).setAction("LISTEN_NOW"), PendingIntent.FLAG_IMMUTABLE)
+                ).build()
+            )
             .build()
         if (Build.VERSION.SDK_INT >= 29) startForeground(1, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         else startForeground(1, notif)
@@ -108,6 +159,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
             fun resume() {
                 handler.post {
                     speaking = false
+                    lastSpokeAt = System.currentTimeMillis()
                     if (shutdownAfter) stopSelf()
                     else { overlay.orb(if (awaiting) 1 else 0); startListening() }
                 }
@@ -137,6 +189,15 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
             handler.postDelayed(retry, 2500)
             return
         }
+        // Con música sonando, escuchar la corta (el reconocedor roba el foco de audio): se pausa la escucha
+        val now = System.currentTimeMillis()
+        if (musicMode() && !forceListen && (now < holdUntil || (now - lastSpokeAt > 2500 && audio.isMusicActive))) {
+            recognizer?.cancel()
+            overlay.orb(0)
+            handler.removeCallbacks(retry)
+            handler.postDelayed(retry, 3000)
+            return
+        }
         muteBeep(true)
         recognizer?.destroy()
         recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { r ->
@@ -159,9 +220,13 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         }
         override fun onResults(b: Bundle?) {
             b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { handle(it) }
+            if (forceListen) { forceListen = false; awaiting = false }
             restart(200)
         }
-        override fun onError(e: Int) { restart(if (e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1500 else 300) }
+        override fun onError(e: Int) {
+            if (forceListen) { forceListen = false; awaiting = false; overlay.orb(0) }
+            restart(if (e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1500 else 300)
+        }
         override fun onReadyForSpeech(p: Bundle?) {}
         override fun onBeginningOfSpeech() {}
         override fun onRmsChanged(v: Float) {}
@@ -192,9 +257,15 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         val target = Langs.all.firstOrNull { Regex("\\b(${it.nameRx})\\b").containsMatchIn(cmd) }
         when {
             target != null && Rx.langVerb.containsMatchIn(cmd) -> setLanguage(target)
-            Rx.shutdown.containsMatchIn(cmd) -> shutdown()
+            Rx.recStop.containsMatchIn(cmd) -> stopScreenRecord()
+            Rx.screenWord.containsMatchIn(cmd) && Rx.recVerb.containsMatchIn(cmd) -> startScreenRecord()
+            Rx.translate.containsMatchIn(cmd) -> translateScreen(cmd)
+            Rx.flash.containsMatchIn(cmd) -> flashlight(cmd)
+            Rx.shutdown.containsMatchIn(cmd) || Rx.shutdownStrict.containsMatchIn(cmd) -> shutdown()
             Rx.answer.containsMatchIn(cmd) -> answerCall()
             Rx.reject.containsMatchIn(cmd) -> endCall()
+            (Rx.volume.containsMatchIn(cmd) && (Rx.volUp.containsMatchIn(cmd) || Rx.volDown.containsMatchIn(cmd))) || Rx.mute.containsMatchIn(cmd) -> volume(cmd)
+            Rx.clock.containsMatchIn(cmd) -> tellTime()
             Rx.open.containsMatchIn(cmd) -> openApp(cmd.replace(Rx.openStrip, ""))
             Rx.alarm.containsMatchIn(cmd) -> setAlarm(cmd)
             Rx.screenshot.containsMatchIn(cmd) -> screenshot()
@@ -221,6 +292,77 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
 
     // ---------- Acciones ----------
     private fun launch(i: Intent) = startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+    /** Botón "Hablar" de la notificación: escucha una orden sin decir "Jarvis", aunque haya música. */
+    private fun listenNow() {
+        if (shutdownAfter) return
+        forceListen = true
+        awaiting = true
+        handler.removeCallbacks(retry)
+        overlay.orb(1)
+        startListening()
+    }
+
+    // ---------- Grabar pantalla ----------
+    private fun startScreenRecord() {
+        if (RecorderService.recording) return say(tr("recbusy"))
+        if (!Settings.canDrawOverlays(this)) return say(tr("recoverlay"))
+        say(tr("recstart"))
+        handler.postDelayed({ launch(Intent(this, ScreenRecordActivity::class.java)) }, 1800)
+    }
+
+    private fun stopScreenRecord() {
+        if (!RecorderService.recording) return say(tr("recnone"))
+        say(tr("recstop"))
+        startService(Intent(this, RecorderService::class.java).setAction(RecorderService.STOP))
+    }
+
+    // ---------- Traducir lo que hay en pantalla ----------
+    private fun translateScreen(cmd: String) {
+        val acc = JarvisAccessibility.instance ?: return say(tr("acc"))
+        val target = Langs.all.firstOrNull { Regex("\\b(${it.nameRx})\\b").containsMatchIn(cmd) } ?: lang
+        val text = acc.screenText().take(1200)
+        if (text.isBlank()) return say(tr("noscreentext"))
+        say(tr("translating"))
+        Thread {
+            val result = runCatching { Translator.translate(text, target.code) }.getOrDefault("")
+            handler.post {
+                if (result.isBlank()) say(tr("transfail"))
+                else say(result.take(300), result.take(500), target)
+            }
+        }.start()
+    }
+
+    // ---------- Linterna, volumen y hora ----------
+    private var torchOn = false
+
+    private fun flashlight(cmd: String) {
+        val cm = getSystemService(CameraManager::class.java)
+        val id = runCatching {
+            cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+        }.getOrNull() ?: return say(tr("noflash"))
+        torchOn = when {
+            Rx.flashOff.containsMatchIn(cmd) -> false
+            Rx.flashOn.containsMatchIn(cmd) -> true
+            else -> !torchOn
+        }
+        runCatching { cm.setTorchMode(id, torchOn) }
+        say(tr("done"))
+    }
+
+    private fun volume(cmd: String) {
+        val s = AudioManager.STREAM_MUSIC
+        when {
+            Rx.mute.containsMatchIn(cmd) -> audio.adjustStreamVolume(s, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
+            Rx.volDown.containsMatchIn(cmd) -> repeat(3) { audio.adjustStreamVolume(s, AudioManager.ADJUST_LOWER, if (it == 2) AudioManager.FLAG_SHOW_UI else 0) }
+            else -> repeat(3) { audio.adjustStreamVolume(s, AudioManager.ADJUST_RAISE, if (it == 2) AudioManager.FLAG_SHOW_UI else 0) }
+        }
+        say(tr("done"))
+    }
+
+    private fun tellTime() {
+        say(tr("time", SimpleDateFormat("HH:mm", Locale.US).format(Date())))
+    }
 
     private fun setLanguage(l: Lang) {
         Langs.save(this, l.code)
@@ -250,12 +392,33 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
 
     private fun openApp(name: String) {
         val pm = packageManager
-        val q = name.trim()
-        val app = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-            .firstOrNull { val l = norm(it.loadLabel(pm).toString()); l.length > 2 && (l.contains(q) || q.contains(l)) }
-        val i = app?.let { pm.getLaunchIntentForPackage(it.activityInfo.packageName) }
-        if (i != null) { launch(i); say(tr("opening", app.loadLabel(pm).toString())) }
-        else say(tr("noapp", q))
+        val q = name.replace(Regex("\\s+(por favor|please|pf)$"), "").trim()
+        val qq = q.replace(" ", "")
+        if (qq.length < 2) return say(tr("noapp", q))
+        val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        fun score(label: String): Int {
+            val l = norm(label).replace(" ", "")
+            return when {
+                l == qq -> 100
+                l.startsWith(qq) -> 80
+                l.length > 2 && qq.startsWith(l) -> 70
+                l.contains(qq) -> 60
+                l.length > 3 && qq.contains(l) -> 50
+                else -> 0
+            }
+        }
+        val best = apps.maxByOrNull { score(it.loadLabel(pm).toString()) }
+        val bestScore = if (best == null) 0 else score(best.loadLabel(pm).toString())
+        fun launchBest(): Boolean {
+            val b = best ?: return false
+            val i = pm.getLaunchIntentForPackage(b.activityInfo.packageName) ?: return false
+            launch(i); say(tr("opening", b.loadLabel(pm).toString())); return true
+        }
+        if (bestScore >= 80 && launchBest()) return
+        val alias = Rx.aliases.firstOrNull { it.first.containsMatchIn(q) }?.second
+        if (alias != null && runCatching { launch(alias()) }.isSuccess) { say(tr("opening", q)); return }
+        if (bestScore > 0 && launchBest()) return
+        say(tr("noapp", q))
     }
 
     private fun hasCallPermission() =
@@ -278,6 +441,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
 
     /** Reproduce una canción concreta en YouTube Music (o abre su búsqueda si la app no responde). */
     private fun playSong(q: String) {
+        holdUntil = System.currentTimeMillis() + 12000 // da tiempo a que arranque la música
         val i = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
             .setPackage("com.google.android.apps.youtube.music")
             .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
@@ -353,12 +517,13 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         }.start()
     }
 
-    private fun say(t: String) {
-        overlay.showJarvis(t)
+    /** t = lo que dice en voz alta; shown = lo que muestra en el cuadro; speakIn = idioma de la voz. */
+    private fun say(t: String, shown: String = t, speakIn: Lang = lang) {
+        overlay.showJarvis(shown, if (shown.length > 120) 25000L else 10000L)
         if (!ttsReady) return
         overlay.orb(2)
         speaking = true; recognizer?.cancel()
-        tts?.language = Langs.locale(lang)
+        tts?.language = Langs.locale(speakIn)
         tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "u")
     }
 }

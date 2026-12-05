@@ -118,6 +118,16 @@ class MainActivity : Activity() {
         langCard.addView(langSpin)
         root.addView(langCard)
 
+        // Música
+        val musicCard = card("Música", "Evita que la música se corte. Con música sonando, Jarvis no escucha: para darle una orden tocá \"Hablar\" en la notificación.")
+        val prefs = getSharedPreferences("jarvis", MODE_PRIVATE)
+        musicCard.addView(Switch(this).apply {
+            text = "Pausar la escucha mientras suena música"; setTextColor(Color.WHITE); textSize = 14f
+            isChecked = prefs.getBoolean("musicMode", true); layoutParams = lp(12)
+            setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("musicMode", on).apply() }
+        })
+        root.addView(musicCard)
+
         // Configuración inicial
         val setup = card("Configuración inicial", "Hacelo una sola vez, en orden")
         setup.addView(ghost("1   Micrófono, notificaciones y llamadas") {

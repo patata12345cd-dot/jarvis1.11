@@ -46,6 +46,16 @@ object S {
         "oldandroid" to listOf("Tu Android no permite cortar llamadas por voz, %s.", "Your Android doesn't allow ending calls by voice, %s.", "Seu Android não permite encerrar chamadas por voz, %s.", "Votre Android ne permet pas de raccrocher à la voix, %s.", "Il tuo Android non permette di chiudere le chiamate a voce, %s."),
         "bye" to listOf("Hasta luego, %s. Para despertarme, abrí la app.", "Goodbye, %s. Open the app to wake me up.", "Até logo, %s. Abra o app para me acordar.", "Au revoir, %s. Ouvrez l'app pour me réveiller.", "A presto, %s. Apri l'app per svegliarmi."),
         "langset" to listOf("Ahora hablo español, %s.", "Now speaking English, %s.", "Agora falo português, %s.", "Je parle français maintenant, %s.", "Ora parlo italiano, %s."),
+        "translating" to listOf("Traduciendo la pantalla, %s.", "Translating the screen, %s.", "Traduzindo a tela, %s.", "Je traduis l'écran, %s.", "Traduco lo schermo, %s."),
+        "noscreentext" to listOf("No encuentro texto en la pantalla, %s.", "I can't find any text on the screen, %s.", "Não encontro texto na tela, %s.", "Je ne trouve pas de texte à l'écran, %s.", "Non trovo testo sullo schermo, %s."),
+        "transfail" to listOf("No pude traducir, %s. Revisá tu conexión.", "I couldn't translate, %s. Check your connection.", "Não consegui traduzir, %s. Verifique sua conexão.", "Je n'ai pas pu traduire, %s. Vérifiez votre connexion.", "Non sono riuscito a tradurre, %s. Controlla la connessione."),
+        "recstart" to listOf("Aceptá el aviso de Android para empezar a grabar, %s.", "Accept the Android prompt to start recording, %s.", "Aceite o aviso do Android para começar a gravar, %s.", "Acceptez l'invite d'Android pour commencer l'enregistrement, %s.", "Accetta l'avviso di Android per iniziare a registrare, %s."),
+        "recstop" to listOf("Deteniendo la grabación, %s.", "Stopping the recording, %s.", "Parando a gravação, %s.", "J'arrête l'enregistrement, %s.", "Fermo la registrazione, %s."),
+        "recnone" to listOf("No hay ninguna grabación en curso, %s.", "There is no recording in progress, %s.", "Não há gravação em andamento, %s.", "Aucun enregistrement en cours, %s.", "Nessuna registrazione in corso, %s."),
+        "recbusy" to listOf("Ya estoy grabando, %s.", "I'm already recording, %s.", "Já estou gravando, %s.", "J'enregistre déjà, %s.", "Sto già registrando, %s."),
+        "recoverlay" to listOf("Necesito el permiso para mostrar sobre otras apps, %s.", "I need the permission to display over other apps, %s.", "Preciso da permissão de sobreposição, %s.", "J'ai besoin de l'autorisation d'affichage sur les autres apps, %s.", "Mi serve il permesso di sovrapposizione, %s."),
+        "noflash" to listOf("Este teléfono no tiene linterna, %s.", "This phone has no flashlight, %s.", "Este telefone não tem lanterna, %s.", "Ce téléphone n'a pas de lampe torche, %s.", "Questo telefono non ha la torcia, %s."),
+        "time" to listOf("Son las %s, %s.", "It's %s, %s.", "São %s, %s.", "Il est %s, %s.", "Sono le %s, %s."),
     )
 
     fun t(l: Lang, key: String, vararg a: Any): String {

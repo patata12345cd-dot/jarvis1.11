@@ -113,7 +113,7 @@ class Overlay(private val ctx: Context) {
     }
 
     fun showUser(t: String) { right.text = t; right.visibility = View.VISIBLE; h.removeCallbacks(hideRight); h.postDelayed(hideRight, 8000) }
-    fun showJarvis(t: String) { left.text = t; left.visibility = View.VISIBLE; h.removeCallbacks(hideLeft); h.postDelayed(hideLeft, 10000) }
+    fun showJarvis(t: String, ms: Long = 10000) { left.text = t; left.visibility = View.VISIBLE; h.removeCallbacks(hideLeft); h.postDelayed(hideLeft, ms) }
 
     /** 0 = oculto, 1 = escuchando, 2 = hablando */
     fun orb(state: Int) {
