@@ -72,8 +72,7 @@ object JarvisAiClient {
     }
 
     /** True si hay servidor configurado y la voz natural no falló hace poco. */
-    fun naturalAvailable(context: Context): Boolean =
-        backendUrl(context).startsWith("https://") && System.currentTimeMillis() > ttsOffUntil
+    fun naturalAvailable(context: Context): Boolean = false
 
     private fun nowIso(): String =
         java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", java.util.Locale.US).format(java.util.Date())
