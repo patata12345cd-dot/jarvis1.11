@@ -7,14 +7,27 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
+      - name: Buscar proyecto
+        id: p
+        run: |
+          f=$(find . -name settings.gradle.kts -not -path './.git/*' | head -1)
+          if [ -z "$f" ]; then echo "NO HAY settings.gradle.kts"; find . -not -path './.git/*' | head -50; exit 1; fi
+          d=$(dirname "$f")
+          echo "dir=$d" >> $GITHUB_OUTPUT
+          echo "== Carpeta del proyecto: $d"; ls -la "$d"
+          echo "== Contenido de app:"; ls -la "$d/app" || echo "NO EXISTE app"
+          echo "== settings.gradle.kts:"; cat "$d/settings.gradle.kts"
+          test -f "$d/app/build.gradle.kts" || { echo "FALTA app/build.gradle.kts"; exit 1; }
       - name: Aceptar licencias y SDK
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" "build-tools;34.0.0"
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 8.7 }
-      - run: gradle assembleDebug --no-daemon
+      - name: Compilar
+        working-directory: ${{ steps.p.outputs.dir }}
+        run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: Jarvis-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: "**/app-debug.apk"
