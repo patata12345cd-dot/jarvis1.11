@@ -58,9 +58,10 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         tts?.language = Locale("es", "AR")
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
-            override fun onDone(id: String?) = resume()
-            override fun onError(id: String?) = resume()
-            fun resume() = handler.post { speaking = false; startListening() }
+            override fun onDone(id: String?) { resume() }
+            @Deprecated("Deprecated in Java")
+            override fun onError(id: String?) { resume() }
+            fun resume() { handler.post { speaking = false; startListening() } }
         })
         say("Jarvis en línea, ${n()}.")
     }
@@ -97,7 +98,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
             b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { handle(it) }
             restart(200)
         }
-        override fun onError(e: Int) = restart(if (e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1500 else 300)
+        override fun onError(e: Int) { restart(if (e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1500 else 300) }
         override fun onReadyForSpeech(p: Bundle?) {}
         override fun onBeginningOfSpeech() {}
         override fun onRmsChanged(v: Float) {}
@@ -218,7 +219,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         say("Grabando $secs segundos, ${n()}.")
         handler.postDelayed({
             recognizer?.cancel(); recording = true
-            val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder()
+            val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
             r.setAudioSource(MediaRecorder.AudioSource.MIC)
             r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
             r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
