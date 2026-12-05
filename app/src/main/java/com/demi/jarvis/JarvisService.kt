@@ -1212,20 +1212,26 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
 
     private fun speakSystem(t: String, speakIn: Lang) {
         val prefs = getSharedPreferences("jarvis_voice", MODE_PRIVATE)
-        val pitch = prefs.getInt("pitch", 100).coerceIn(50, 150) / 100f
-        val speed = prefs.getInt("speed", 100).coerceIn(50, 150) / 100f
+        val enabled = getSharedPreferences("jarvis", MODE_PRIVATE).getBoolean("voice_custom", true)
         tts?.language = Langs.locale(speakIn)
-        tts?.setPitch(pitch)
-        tts?.setSpeechRate(speed)
-        val voiceName = prefs.getString("voice_name", "").orEmpty()
-        if (voiceName.isNotBlank()) {
-            tts?.voices?.firstOrNull { it.name == voiceName }?.let { runCatching { tts?.voice = it } }
-        } else {
-            when (prefs.getString("profile", "natural")) {
-                "robotic" -> tts?.setPitch(0.78f)
-                "male" -> tts?.setPitch(0.88f)
-                "female" -> tts?.setPitch(1.18f)
+        if (enabled) {
+            val pitch = prefs.getInt("pitch", 100).coerceIn(50, 150) / 100f
+            val speed = prefs.getInt("speed", 100).coerceIn(50, 150) / 100f
+            tts?.setPitch(pitch)
+            tts?.setSpeechRate(speed)
+            val voiceName = prefs.getString("voice_name", "").orEmpty()
+            if (voiceName.isNotBlank()) {
+                tts?.voices?.firstOrNull { it.name == voiceName }?.let { runCatching { tts?.voice = it } }
+            } else {
+                when (prefs.getString("profile", "natural")) {
+                    "robotic" -> tts?.setPitch(0.78f)
+                    "male" -> tts?.setPitch(0.88f)
+                    "female" -> tts?.setPitch(1.18f)
+                }
             }
+        } else {
+            tts?.setPitch(1.0f)
+            tts?.setSpeechRate(1.0f)
         }
         tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "u")
     }
