@@ -1,0 +1,12 @@
+OPCION A - Android Studio (la más simple)
+1. Abrir la carpeta Jarvis con Android Studio y esperar el "Gradle sync".
+2. Menú Build > Build Bundle(s) / APK(s) > Build APK(s).
+3. El archivo queda en app/build/outputs/apk/debug/app-debug.apk
+
+OPCION B - GitHub (sin instalar nada)
+1. Crear un repositorio en github.com y subir TODO el contenido de esta carpeta
+   (incluida la carpeta oculta .github).
+2. Pestaña Actions > "Build APK" > esperar ~5 min.
+3. Entrar a la ejecución terminada y descargar "Jarvis-apk" (contiene app-debug.apk).
+
+Instalar en el teléfono: pasar el .apk y permitir "instalar apps desconocidas".
