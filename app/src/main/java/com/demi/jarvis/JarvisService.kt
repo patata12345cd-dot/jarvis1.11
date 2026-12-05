@@ -63,6 +63,9 @@ private object Rx {
     val volDown = Regex("\\b(baja|bajar|reduce|reducir|down|lower|decrease|diminui|diminuir|abaixa|abaixar|baisse|baisser|abbassa|abbassare|menos|less|quieter)\\b")
     val mute = Regex("\\b(silencio|silencia|silenciar|mute|muet|muta|mudo)\\b")
     val clock = Regex("(que hora es|what time is it|what is the time|que horas sao|qual e a hora|quelle heure est|che ora e|che ore sono)")
+    val help = Regex("(que puedes hacer|que podes hacer|que sabes hacer|what can you do|what do you do|que peux tu faire|que sais tu faire|cosa sai fare|cosa puoi fare|o que voce faz|o que voce pode fazer|\\bayuda\\b|\\bhelp\\b|\\bajuda\\b|\\baide\\b|\\baiuto\\b)")
+    val manageVerb = Regex("\\b(agregar|agrega|agregame|anadir|anade|crear|crea|nueva|nuevo|modificar|modifica|editar|edita|cambiar|personalizar|personaliza|configurar|mejorar|mejora|ver|mostrar|muestra|muestrame|lista|listar|add|create|new|edit|customize|configure|improve|show|list|see|adicionar|criar|melhorar|ajouter|creer|modifier|personnaliser|ameliorer|montrer|afficher|aggiungere|creare|modificare|personalizzare|migliorare|mostra)\\b")
+    val manageNoun = Regex("\\b(funcion|funciones|comando|comandos|function|functions|command|commands|funcao|funcoes|fonction|fonctions|funzione|funzioni|app|aplicacion|application|aplicativo|applicazione)\\b")
 
     private fun cat(c: String) = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, c)
     /** Apps "de sistema" que se piden por categoría o ajuste, sin importar la marca del teléfono. */
@@ -266,7 +269,9 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
             Rx.reject.containsMatchIn(cmd) -> endCall()
             (Rx.volume.containsMatchIn(cmd) && (Rx.volUp.containsMatchIn(cmd) || Rx.volDown.containsMatchIn(cmd))) || Rx.mute.containsMatchIn(cmd) -> volume(cmd)
             Rx.clock.containsMatchIn(cmd) -> tellTime()
+            Rx.help.containsMatchIn(cmd) && cmd.split(" ").size <= 6 -> helpList()
             Rx.open.containsMatchIn(cmd) -> openApp(cmd.replace(Rx.openStrip, ""))
+            Rx.manageVerb.containsMatchIn(cmd) && Rx.manageNoun.containsMatchIn(cmd) && cmd.split(" ").size <= 8 -> showFunctions()
             Rx.alarm.containsMatchIn(cmd) -> setAlarm(cmd)
             Rx.screenshot.containsMatchIn(cmd) -> screenshot()
             Rx.voiceNote.containsMatchIn(cmd) -> voiceNote(cmd)
@@ -275,19 +280,48 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
                 if (song.isEmpty()) say(tr("songq")) else playSong(song)
             }
             Rx.search.containsMatchIn(cmd) -> search(cmd.replace(Rx.searchStrip, ""))
-            else -> search(cmd) // cualquier pregunta -> internet
+            else -> askGemini(cmd) // preguntas generales -> cerebro Gemini
         }
     }
 
-    private fun exec(c: Cmd, cmd: String) = when (c.action) {
-        Action.SCREENSHOT -> screenshot()
-        Action.OPEN_APP -> openApp(norm(c.param))
-        Action.HOME -> global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
-        Action.BACK -> global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
-        Action.VOICE_NOTE -> voiceNote(cmd)
-        Action.OPEN_URL -> { launch(Intent(Intent.ACTION_VIEW, Uri.parse(c.param))); say(tr("done")) }
-        Action.SPEAK -> say(c.param)
-        Action.PLAY_SONG -> playSong(c.param.ifEmpty { cmd })
+    /** Envía las preguntas generales al cerebro Gemini y conserva el contexto local. */
+    private fun askGemini(prompt: String) {
+        overlay.showJarvis("Consultando JARVIS CORE…", 30000L)
+        JarvisAiClient.ask(this, prompt) { answer, error ->
+            if (alive) {
+                if (!answer.isNullOrBlank()) say(answer)
+                else say(error ?: "No pude obtener una respuesta de Gemini.")
+            }
+        }
+    }
+
+    private fun exec(c: Cmd, cmd: String) {
+        when (c.action) {
+            Action.SCREENSHOT -> screenshot()
+            Action.OPEN_APP -> openApp(norm(c.param))
+            Action.HOME -> global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+            Action.BACK -> global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            Action.VOICE_NOTE -> voiceNote(if (c.param.isNotEmpty() && c.param.all { it.isDigit() }) "${c.param} segundos" else cmd)
+            Action.OPEN_URL -> { launch(Intent(Intent.ACTION_VIEW, Uri.parse(c.param))); say(tr("done")) }
+            Action.SPEAK -> say(c.param)
+            Action.PLAY_SONG -> playSong(c.param.ifEmpty { cmd })
+            Action.RECORD_SCREEN -> startScreenRecord()
+            Action.STOP_RECORD -> stopScreenRecord()
+            Action.TRANSLATE_SCREEN -> translateScreen(norm(c.param.ifEmpty { cmd }))
+            Action.FLASH_ON -> flashlight("on")
+            Action.FLASH_OFF -> flashlight("off")
+            Action.VOLUME_UP -> volume("up")
+            Action.VOLUME_DOWN -> volume("down")
+            Action.MUTE -> volume("mute")
+            Action.TELL_TIME -> tellTime()
+            Action.SET_ALARM -> setAlarm(c.param.ifEmpty { cmd })
+            Action.SEARCH -> search(c.param.ifEmpty { cmd })
+            Action.ANSWER_CALL -> answerCall()
+            Action.REJECT_CALL -> endCall()
+            Action.SET_LANGUAGE -> Langs.all.firstOrNull { it.code == c.param.trim().lowercase() }?.let { setLanguage(it) }
+            Action.SHUTDOWN -> shutdown()
+            Action.SHOW_FUNCTIONS -> showFunctions()
+        }
     }
 
     // ---------- Acciones ----------
@@ -362,6 +396,18 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
 
     private fun tellTime() {
         say(tr("time", SimpleDateFormat("HH:mm", Locale.US).format(Date())))
+    }
+
+    /** "¿Qué podés hacer?": lo dice y lo muestra en el cuadro azul. */
+    private fun helpList() {
+        val t = tr("help")
+        say(t, t)
+    }
+
+    /** "Quiero agregar funciones": abre la app en la lista de funciones. */
+    private fun showFunctions() {
+        say(tr("showfn"))
+        launch(Intent(this, MainActivity::class.java).putExtra("goto", "functions"))
     }
 
     private fun setLanguage(l: Lang) {

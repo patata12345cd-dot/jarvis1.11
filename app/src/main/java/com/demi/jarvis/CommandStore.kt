@@ -5,7 +5,33 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.Normalizer
 
-enum class Action { SCREENSHOT, OPEN_APP, HOME, BACK, VOICE_NOTE, OPEN_URL, SPEAK, PLAY_SONG }
+/** Cada función de Jarvis: nombre para mostrar, qué parámetro acepta y una frase de ejemplo. */
+enum class Action(val label: String, val hint: String, val example: String) {
+    SCREENSHOT("Sacar una captura de pantalla", "", "Jarvis, saca una captura"),
+    OPEN_APP("Abrir una app", "Nombre de la app, ej: WhatsApp", "Jarvis, abre WhatsApp"),
+    HOME("Ir a la pantalla de inicio", "", ""),
+    BACK("Volver atrás", "", ""),
+    VOICE_NOTE("Grabar una nota de voz", "Segundos, ej: 20 (opcional)", "Jarvis, nota de voz"),
+    OPEN_URL("Abrir una página web", "Dirección, ej: https://youtube.com", ""),
+    SPEAK("Decir un texto", "Lo que debe decir", ""),
+    PLAY_SONG("Poner una canción en YouTube Music", "Canción y artista (opcional)", "Jarvis, pon Despacito"),
+    RECORD_SCREEN("Grabar la pantalla", "", "Jarvis, graba la pantalla"),
+    STOP_RECORD("Detener la grabación de pantalla", "", "Jarvis, para la grabación"),
+    TRANSLATE_SCREEN("Traducir lo que hay en pantalla", "Idioma, ej: english (opcional)", "Jarvis, traduce la pantalla"),
+    FLASH_ON("Encender la linterna", "", "Jarvis, enciende la linterna"),
+    FLASH_OFF("Apagar la linterna", "", "Jarvis, apaga la linterna"),
+    VOLUME_UP("Subir el volumen", "", "Jarvis, sube el volumen"),
+    VOLUME_DOWN("Bajar el volumen", "", "Jarvis, baja el volumen"),
+    MUTE("Silenciar", "", "Jarvis, silencio"),
+    TELL_TIME("Decir la hora", "", "Jarvis, qué hora es"),
+    SET_ALARM("Poner una alarma", "Hora, ej: 7:30", "Jarvis, alarma a las 7"),
+    SEARCH("Buscar en internet", "Qué buscar (opcional)", "Jarvis, quién fue Messi"),
+    ANSWER_CALL("Atender la llamada que suena", "", "Jarvis, atendé"),
+    REJECT_CALL("Rechazar la llamada que suena", "", "Jarvis, rechazá"),
+    SET_LANGUAGE("Cambiar el idioma de Jarvis", "es, en, pt, fr o it", "Jarvis, speak English"),
+    SHUTDOWN("Apagar a Jarvis", "", "Jarvis, apágate"),
+    SHOW_FUNCTIONS("Mostrar esta lista de funciones", "", "Jarvis, quiero agregar funciones"),
+}
 data class Cmd(val trigger: String, val action: Action, val param: String = "")
 
 fun norm(s: String): String =

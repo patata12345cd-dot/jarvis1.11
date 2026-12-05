@@ -26,6 +26,12 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var mainBtn: Button
     private lateinit var langSpin: Spinner
+    private lateinit var scroll: ScrollView
+    private lateinit var fnCard: LinearLayout
+    private lateinit var addCard: LinearLayout
+    private lateinit var trig: EditText
+    private lateinit var spin: Spinner
+    private lateinit var param: EditText
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun shape(color: Int, radius: Int, stroke: Int = 0) = GradientDrawable().apply {
@@ -128,6 +134,44 @@ class MainActivity : Activity() {
         })
         root.addView(musicCard)
 
+        // JARVIS CORE: configuración del backend seguro de Gemini
+        val aiCard = card("JARVIS CORE · Gemini", "La clave de Gemini vive en tu servidor, nunca dentro del APK. Pegá la URL HTTPS de tu backend.")
+        val aiPrefs = getSharedPreferences("jarvis_ai", MODE_PRIVATE)
+        val backendField = field("https://tu-servidor.example.com").apply {
+            setText(aiPrefs.getString("backend_url", "") ?: "")
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val tokenField = field("Token de acceso del servidor (opcional)").apply {
+            setText(aiPrefs.getString("access_token", "") ?: "")
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        aiCard.addView(backendField)
+        aiCard.addView(tokenField)
+        aiCard.addView(Button(this).apply {
+            text = "Guardar conexión Gemini"; isAllCaps = false; stateListAnimator = null
+            setTextColor(Color.WHITE); background = gradient(0xFF29B6F6.toInt(), 0xFF1565C0.toInt()); layoutParams = lp(12)
+            setOnClickListener {
+                val url = backendField.text.toString().trim().trimEnd('/')
+                if (!url.startsWith("https://")) {
+                    Toast.makeText(this@MainActivity, "La URL debe comenzar con https://", Toast.LENGTH_LONG).show()
+                } else {
+                    JarvisAiClient.saveConfiguration(this@MainActivity, url, tokenField.text.toString())
+                    Toast.makeText(this@MainActivity, "Conexión de JARVIS CORE guardada", Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
+        aiCard.addView(ghost("Borrar memoria conversacional") {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Borrar memoria de Jarvis")
+                .setMessage("Se eliminará el historial local de conversaciones. Esta acción no se puede deshacer.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Borrar") { _, _ ->
+                    JarvisMemoryDb(this).clear()
+                    Toast.makeText(this, "Memoria borrada", Toast.LENGTH_SHORT).show()
+                }.show()
+        })
+        root.addView(aiCard)
+
         // Configuración inicial
         val setup = card("Configuración inicial", "Hacelo una sola vez, en orden")
         setup.addView(ghost("1   Micrófono, notificaciones y llamadas") {
@@ -144,6 +188,10 @@ class MainActivity : Activity() {
         })
         root.addView(setup)
 
+        // Funciones disponibles
+        fnCard = card("Funciones disponibles", "Tocá una función para crearle tu propia frase. Decí \"Jarvis, quiero agregar funciones\" para volver acá.")
+        root.addView(fnCard)
+
         // Comandos
         val cmds = card("Mis comandos", "Decí \"Jarvis\" y la frase")
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = lp(6) }
@@ -151,33 +199,67 @@ class MainActivity : Activity() {
         root.addView(cmds)
 
         // Agregar comando
-        val add = card("Agregar comando")
-        val trig = field("Frase (ej: clipea eso)")
-        val spin = Spinner(this).apply {
-            adapter = object : ArrayAdapter<String>(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, Action.values().map { it.name }) {
+        addCard = card("Agregar comando")
+        trig = field("Frase (ej: clipea eso)")
+        spin = Spinner(this).apply {
+            adapter = object : ArrayAdapter<String>(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, Action.values().map { it.label }) {
                 override fun getView(p: Int, v: View?, parent: ViewGroup): View =
                     (super.getView(p, v, parent) as TextView).apply { setTextColor(Color.WHITE) }
             }
             background = shape(0xFF091427.toInt(), 12, LINE); setPadding(dp(8), dp(6), dp(8), dp(6)); layoutParams = lp(10)
         }
-        val param = field("Parámetro (app, URL o texto; opcional)")
-        add.addView(trig); add.addView(spin); add.addView(param)
-        add.addView(Button(this).apply {
+        param = field("Parámetro (opcional)")
+        spin.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                val a = Action.values()[pos]
+                param.hint = if (a.hint.isEmpty()) "Esta función no necesita parámetro" else a.hint
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+        addCard.addView(trig); addCard.addView(spin); addCard.addView(param)
+        addCard.addView(Button(this).apply {
             text = "Agregar"; isAllCaps = false; stateListAnimator = null; setTextColor(Color.WHITE); textSize = 15f
             background = gradient(0xFF29B6F6.toInt(), 0xFF1565C0.toInt()); layoutParams = lp(14)
             setOnClickListener {
                 val t = trig.text.toString().trim()
                 if (t.isNotEmpty()) {
                     val l = CommandStore.all(this@MainActivity)
-                    l.add(Cmd(t, Action.valueOf(spin.selectedItem as String), param.text.toString().trim()))
+                    l.add(Cmd(t, Action.values()[spin.selectedItemPosition], param.text.toString().trim()))
                     CommandStore.save(this@MainActivity, l); trig.setText(""); param.setText(""); refresh()
                 }
             }
         })
-        root.addView(add)
+        root.addView(addCard)
 
-        setContentView(ScrollView(this).apply { setBackgroundColor(BG); addView(root) })
+        // Lista de todas las funciones (se arma al final porque usa el formulario de arriba)
+        Action.values().forEachIndexed { i, a ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; background = shape(0xFF091427.toInt(), 12)
+                setPadding(dp(14), dp(10), dp(14), dp(10)); layoutParams = lp(8)
+            }
+            row.addView(text(a.label, 15f, Color.WHITE, true))
+            if (a.example.isNotEmpty()) row.addView(text("“" + a.example + "”", 12f, CYAN))
+            row.setOnClickListener {
+                spin.setSelection(i); trig.requestFocus()
+                scroll.post { scroll.smoothScrollTo(0, addCard.top) }
+            }
+            fnCard.addView(row)
+        }
+
+        scroll = ScrollView(this).apply { setBackgroundColor(BG); addView(root) }
+        setContentView(scroll)
         refresh()
+        goToFunctions(intent)
+    }
+
+    override fun onNewIntent(i: Intent) {
+        super.onNewIntent(i)
+        setIntent(i)
+        goToFunctions(i)
+    }
+
+    private fun goToFunctions(i: Intent?) {
+        if (i?.getStringExtra("goto") == "functions") scroll.post { scroll.smoothScrollTo(0, fnCard.top) }
     }
 
     override fun onResume() {
@@ -203,7 +285,7 @@ class MainActivity : Activity() {
             }
             val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
             col.addView(text("“${c.trigger}”", 15f, Color.WHITE, true))
-            col.addView(text("${c.action}${if (c.param.isNotEmpty()) "  ·  ${c.param}" else ""}", 12f, CYAN))
+            col.addView(text("${c.action.label}${if (c.param.isNotEmpty()) "  ·  ${c.param}" else ""}", 12f, CYAN))
             row.addView(col)
             row.addView(text("✕", 18f, MUTED).apply {
                 setPadding(dp(14), dp(8), dp(14), dp(8))
