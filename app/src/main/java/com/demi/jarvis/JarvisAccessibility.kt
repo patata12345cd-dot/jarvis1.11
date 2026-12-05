@@ -11,6 +11,24 @@ class JarvisAccessibility : AccessibilityService() {
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
     override fun onInterrupt() {}
 
+    /** Toca el primer botón visible cuya descripción coincide exactamente (ej: "Enviar" en WhatsApp). */
+    fun clickByDesc(vararg descs: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val wanted = descs.map { norm(it) }
+        fun walk(n: AccessibilityNodeInfo?): Boolean {
+            if (n == null) return false
+            val d = n.contentDescription?.toString()?.let { norm(it) }
+            if (d != null && n.isVisibleToUser && wanted.any { it == d }) {
+                var t: AccessibilityNodeInfo? = n
+                while (t != null && !t.isClickable) t = t.parent
+                if (t != null && t.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            }
+            for (i in 0 until n.childCount) if (walk(n.getChild(i))) return true
+            return false
+        }
+        return walk(root)
+    }
+
     /** Texto visible en la pantalla, de arriba hacia abajo (no lee campos de contraseña). */
     fun screenText(): String {
         val root = rootInActiveWindow ?: return ""

@@ -37,6 +37,22 @@ enum class Action(val label: String, val hint: String, val example: String) {
     DRIVING_ON("Modo conducción: leer mensajes y responder por voz", "", "Jarvis, modo conducción"),
     DRIVING_OFF("Desactivar el modo conducción", "", "Jarvis, salir del modo conducción"),
     EMERGENCY("Emergencia: avisar a tus contactos", "", "Jarvis, emergencia"),
+    CALL_CONTACT("Llamar a un contacto", "Nombre o número, ej: mamá", "Jarvis, llama a mamá"),
+    SEND_MESSAGE("Mandar un mensaje (SMS o WhatsApp)", "Contacto|mensaje|whatsapp (o sms). Ej: Juan|llego tarde|whatsapp", "Jarvis, mándale un WhatsApp a Juan que llego tarde"),
+    REMINDER("Crear un recordatorio", "Minutos|texto. Ej: 30|sacar la ropa", "Jarvis, recuérdame en 2 horas sacar la ropa"),
+    NOTE_ADD("Anotar una nota", "Texto de la nota", "Jarvis, anota que compré leche"),
+    NOTE_READ("Leer mis notas", "", "Jarvis, lee mis notas"),
+    NOTE_CLEAR("Borrar todas mis notas", "", "Jarvis, borra mis notas"),
+    WEATHER("Decir el clima", "Ciudad (opcional, si no usa tu ubicación)", "Jarvis, ¿va a llover?"),
+    BATTERY("Decir cuánta batería queda", "", "Jarvis, ¿cuánta batería me queda?"),
+    STORAGE("Decir cuánto espacio libre hay", "", "Jarvis, ¿cuánto espacio libre tengo?"),
+    MUSIC_PAUSE("Pausar o reanudar la música", "", "Jarvis, pausa la música"),
+    MUSIC_NEXT("Siguiente canción", "", "Jarvis, siguiente"),
+    MUSIC_PREV("Canción anterior", "", "Jarvis, canción anterior"),
+    NOW_PLAYING("Decir qué canción suena", "", "Jarvis, ¿qué suena?"),
+    LOOK("Mirar con la cámara y responder", "Pregunta (opcional)", "Jarvis, ¿qué es esto?"),
+    NATURAL_ON("Activar la voz natural (Gemini)", "", "Jarvis, voz natural"),
+    NATURAL_OFF("Volver a la voz del sistema", "", "Jarvis, voz del sistema"),
 }
 data class Cmd(val trigger: String, val action: Action, val param: String = "")
 

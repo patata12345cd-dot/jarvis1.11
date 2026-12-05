@@ -32,6 +32,7 @@ class MainActivity : Activity() {
     private lateinit var trig: EditText
     private lateinit var spin: Spinner
     private lateinit var param: EditText
+    private lateinit var notesView: TextView
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun shape(color: Int, radius: Int, stroke: Int = 0) = GradientDrawable().apply {
@@ -124,6 +125,36 @@ class MainActivity : Activity() {
         langCard.addView(langSpin)
         root.addView(langCard)
 
+        // Voz y palabra de activación
+        val vPrefs = getSharedPreferences("jarvis", MODE_PRIVATE)
+        val voiceCard = card("Voz y nombre", "La voz natural usa Gemini a través de tu servidor (necesita internet). Si falla, Jarvis vuelve solo a la voz del sistema.")
+        voiceCard.addView(Switch(this).apply {
+            text = "Voz natural (Gemini)"; setTextColor(Color.WHITE); textSize = 14f
+            isChecked = vPrefs.getBoolean("natural", false); layoutParams = lp(12)
+            setOnCheckedChangeListener { _, on ->
+                if (on && JarvisAiClient.backendUrl(this@MainActivity).isBlank()) {
+                    isChecked = false
+                    Toast.makeText(this@MainActivity, "Primero configurá el servidor en JARVIS CORE", Toast.LENGTH_LONG).show()
+                } else vPrefs.edit().putBoolean("natural", on).apply()
+            }
+        })
+        val wakeField = field("Otra palabra para llamarlo (ej: oye Jarvis, Viernes)").apply { setText(vPrefs.getString("wakeWord", "")) }
+        voiceCard.addView(wakeField)
+        voiceCard.addView(ghost("Guardar palabra de activación") {
+            vPrefs.edit().putString("wakeWord", wakeField.text.toString().trim()).apply()
+            Toast.makeText(this, "Guardado. \"Jarvis\" sigue funcionando.", Toast.LENGTH_SHORT).show()
+        })
+        root.addView(voiceCard)
+
+        // Notas
+        val notesCard = card("Notas", "Decí \"Jarvis, anota que...\", \"lee mis notas\" o \"borra mis notas\". Los recordatorios llegan como notificación.")
+        notesView = text("", 13f, Color.WHITE).apply { setPadding(0, dp(10), 0, 0) }
+        notesCard.addView(notesView)
+        notesCard.addView(ghost("Borrar todas las notas") {
+            NotesStore.clear(this); updateNotes()
+        })
+        root.addView(notesCard)
+
         // Música
         val musicCard = card("Música", "Evita que la música se corte. Con música sonando, Jarvis no escucha: para darle una orden tocá \"Hablar\" en la notificación.")
         val prefs = getSharedPreferences("jarvis", MODE_PRIVATE)
@@ -147,6 +178,15 @@ class MainActivity : Activity() {
         })
         setup.addView(ghost("4   No molestar (silencia el pitido)") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        })
+        setup.addView(ghost("5   Contactos, llamadas, SMS, cámara y ubicación") {
+            requestPermissions(arrayOf(
+                Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE, Manifest.permission.SEND_SMS,
+                Manifest.permission.CAMERA, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION
+            ), 3)
+        })
+        setup.addView(ghost("6   Acceso a notificaciones (qué suena y modo conducción)") {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
         root.addView(setup)
 
@@ -236,7 +276,7 @@ class MainActivity : Activity() {
             background = shape(0xFF091427.toInt(), 12, LINE); setPadding(dp(8), dp(6), dp(8), dp(6)); layoutParams = lp(10)
         }
         param = field("Parámetro (opcional)")
-        val stepHelp = text("Pasos disponibles (separados por ;): abrir:app · captura · linterna o linterna:off · volumen+ · volumen- · silencio · hora · cancion:nombre · decir:texto · web:dirección · alarma:7:30 · inicio · atras · grabar · parar · traducir · idioma:en · buscar:tema · conduccion · esperar:5", 12f, MUTED).apply {
+        val stepHelp = text("Pasos disponibles (separados por ;): abrir:app · captura · linterna o linterna:off · volumen+ · volumen- · silencio · hora · cancion:nombre · decir:texto · web:dirección · alarma:7:30 · inicio · atras · grabar · parar · traducir · idioma:en · buscar:tema · conduccion · llamar:mamá · mensaje:Juan|hola|whatsapp · recordar:30|sacar la ropa · nota:texto · clima:ciudad · bateria · pausa · siguiente · anterior · mirar · esperar:5", 12f, MUTED).apply {
             setPadding(0, dp(8), 0, 0); visibility = View.GONE
         }
         spin.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -294,8 +334,13 @@ class MainActivity : Activity() {
     }
 
     override fun onResume() {
-        super.onResume(); updateStatus()
+        super.onResume(); updateStatus(); updateNotes()
         langSpin.setSelection(Langs.all.indexOfFirst { it.code == Langs.current(this).code })
+    }
+
+    private fun updateNotes() {
+        val n = NotesStore.all(this)
+        notesView.text = if (n.isEmpty()) "Todavía no tenés notas." else n.takeLast(10).joinToString("\n") { "•  $it" }
     }
 
     private fun updateStatus() {

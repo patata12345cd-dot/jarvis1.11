@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.os.Handler
 import android.os.Looper
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -46,11 +47,19 @@ class JarvisMemoryDb(context: Context) : SQLiteOpenHelper(context, "jarvis_memor
     fun clear() { writableDatabase.delete("messages", null, null) }
 }
 
+/** Una acción del teléfono que Gemini pidió ejecutar (function calling). */
+class AiAction(val name: String, val args: JSONObject)
+
+/** Respuesta del cerebro: texto, acciones a ejecutar y/o un error. */
+class AiResult(val reply: String?, val actions: List<AiAction>, val error: String?)
+
 /** Talks only to the user's private backend. The Gemini API key is never shipped in this APK. */
 object JarvisAiClient {
     private const val PREFS = "jarvis_ai"
     private const val URL_KEY = "backend_url"
     private const val TOKEN_KEY = "access_token"
+
+    @Volatile private var ttsOffUntil = 0L // si la voz natural falla, se reintenta recién tras 60 s
 
     fun backendUrl(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(URL_KEY, "") ?: ""
@@ -62,14 +71,22 @@ object JarvisAiClient {
             .apply()
     }
 
-    fun ask(context: Context, prompt: String, callback: (String?, String?) -> Unit) {
+    /** True si hay servidor configurado y la voz natural no falló hace poco. */
+    fun naturalAvailable(context: Context): Boolean =
+        backendUrl(context).startsWith("https://") && System.currentTimeMillis() > ttsOffUntil
+
+    private fun nowIso(): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", java.util.Locale.US).format(java.util.Date())
+
+    /** image: foto JPEG en base64 (opcional). Con foto no se usan herramientas del teléfono. */
+    fun ask(context: Context, prompt: String, image: String? = null, callback: (AiResult) -> Unit) {
         val app = context.applicationContext
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val baseUrl = prefs.getString(URL_KEY, "")?.trim()?.trimEnd('/') ?: ""
         val token = prefs.getString(TOKEN_KEY, "") ?: ""
         if (baseUrl.isBlank() || !baseUrl.startsWith("https://")) {
             Handler(Looper.getMainLooper()).post {
-                callback(null, "Primero configurá la URL HTTPS de tu servidor Gemini en Ajustes de IA.")
+                callback(AiResult(null, emptyList(), "Primero configurá la URL HTTPS de tu servidor Gemini en Ajustes de IA."))
             }
             return
         }
@@ -77,10 +94,12 @@ object JarvisAiClient {
         Thread {
             var answer: String? = null
             var error: String? = null
+            val actions = ArrayList<AiAction>()
             try {
                 val memory = JarvisMemoryDb(app)
-                memory.add("user", prompt)
-                val body = JSONObject().put("message", prompt).put("history", memory.recent(12))
+                memory.add("user", if (image != null) "[foto] $prompt" else prompt)
+                val body = JSONObject().put("message", prompt).put("history", memory.recent(12)).put("now", nowIso())
+                if (image != null) body.put("image", image)
                 val connection = (URL("$baseUrl/chat").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 15000
@@ -99,8 +118,16 @@ object JarvisAiClient {
                     error = json.optString("error", "El servidor respondió HTTP $status")
                 } else {
                     answer = json.optString("reply").takeIf { it.isNotBlank() }
-                    if (answer == null) error = "Gemini devolvió una respuesta vacía."
-                    else memory.add("model", answer!!)
+                    val arr = json.optJSONArray("actions")
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val name = o.optString("name")
+                            if (name.isNotBlank()) actions.add(AiAction(name, o.optJSONObject("args") ?: JSONObject()))
+                        }
+                    }
+                    if (answer == null && actions.isEmpty()) error = "Gemini devolvió una respuesta vacía."
+                    else memory.add("model", answer ?: "[acciones: " + actions.joinToString { it.name } + "]")
                 }
             } catch (e: Exception) {
                 error = when (e) {
@@ -108,7 +135,43 @@ object JarvisAiClient {
                     else -> "No pude conectar con Jarvis Core: ${e.localizedMessage ?: "error de conexión"}"
                 }
             }
-            Handler(Looper.getMainLooper()).post { callback(answer, error) }
+            val result = AiResult(answer, actions, error)
+            Handler(Looper.getMainLooper()).post { callback(result) }
         }.start()
+    }
+
+    /** Voz natural: pide el audio (PCM 16 bits mono) al servidor. Bloquea: llamar desde un hilo. */
+    fun tts(context: Context, text: String): Pair<ByteArray, Int>? {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val baseUrl = prefs.getString(URL_KEY, "")?.trim()?.trimEnd('/') ?: ""
+        val token = prefs.getString(TOKEN_KEY, "") ?: ""
+        if (!baseUrl.startsWith("https://")) return null
+        return try {
+            val body = JSONObject().put("text", text.take(600))
+            val c = (URL("$baseUrl/tts").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 8000
+                readTimeout = 25000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer $token")
+            }
+            c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            if (c.responseCode !in 200..299) {
+                c.disconnect()
+                ttsOffUntil = System.currentTimeMillis() + 60_000
+                return null
+            }
+            val json = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+            c.disconnect()
+            val audio = json.optString("audio")
+            if (audio.isBlank()) {
+                ttsOffUntil = System.currentTimeMillis() + 60_000
+                null
+            } else Pair(Base64.decode(audio, Base64.DEFAULT), json.optInt("sampleRate", 24000))
+        } catch (e: Exception) {
+            ttsOffUntil = System.currentTimeMillis() + 60_000
+            null
+        }
     }
 }

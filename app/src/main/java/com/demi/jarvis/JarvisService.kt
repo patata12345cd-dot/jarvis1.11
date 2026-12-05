@@ -27,6 +27,22 @@ import java.net.URL
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.*
+import android.content.ComponentName
+import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.media.ExifInterface
+import android.media.MediaMetadata
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.util.Base64
+import android.view.KeyEvent
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 
 /** Palabras de cada comando en todos los idiomas (el texto llega en el idioma activo, pero se aceptan todas). */
 private object Rx {
@@ -80,6 +96,42 @@ private object Rx {
     val offWord = Regex("\\b(sal|salir|desactiva|desactivar|apaga|apagar|termina|terminar|fin|off|stop|quita|exit|desliga|desligar|desactive|quitte|disattiva|esci)\\b")
     val emergency = Regex("\\b(emergencia|emergency|urgencia|urgence|emergenza|socorro|auxilio)\\b")
 
+
+    // ---- Versión 4.0 ----
+    private const val VERBS_CALL = "llama|llamar|llamame|llamale|llamalo|telefonea|call|phone|ring|ligue|ligar|liga|telefone|appelle|appeler|telephone|chiama|chiamare|telefona"
+    val callVerb = Regex("^($VERBS_CALL)\\b")
+    val nameStrip = Regex("^(a la |al |a |to |para |pour |per )?(mi |my |ma |mon |mia |mio |meu |minha )?")
+    val sendVerb = Regex("^(manda|mandame|mandale|mandar|envia|enviame|enviale|enviar|escribe|escribele|escribir|send|text|message|whatsapp|wasap|envoie|envoyer|ecris|ecrire|invia|inviare|scrivi|scrivere|mande|envie|escreve|escreva)\\b")
+    val sendSplit = Regex("(?:\\s(?:diciendo|dicendo|saying|that|dizendo|disant|que|di)\\s+|\\s*:\\s*)")
+    val sendNameStrip = Regex("^(un |una |el |le |o |the |a |um |uma |une |il |lo )?(mensaje |mensagem |message |messaggio |sms |texto |text |whatsapp |wasap |wapp )?(de |por |via |on |par |su |sur )?(sms |whatsapp |wasap |texto )?(a |al |para |to |pour |a la |per )?(mi |my |ma |mon |mia |mio )?")
+    val sendNameTail = Regex("\\s+(por|via|on|en|par|su) (sms|whatsapp|wasap|texto|text)$")
+    val whatsappWord = Regex("whatsapp|wasap|wapp|guasap")
+
+    val remindVerb = Regex("^(recuerdame|recordame|recuerda me|recordarme|avisame|remind me|reminder|rappelle moi|rappelle-moi|lembra me|lembra-me|lembre me|ricordami|ricorda mi)\\b")
+    val halfHour = Regex("(media hora|half an hour|mezz ora|mezz'ora|meia hora|demi heure|une demi heure)")
+    val relTime = Regex("(?:en|in|dentro de|dans|tra|fra|daqui a|em)\\s+(\\d+|un|una|uma|one|an?)\\s+(hora|horas|hour|hours|heure|heures|ora|ore|minuto|minutos|minute|minutes|min|mins|minuti|segundo|segundos|second|seconds|seg|secs|sec|seconde|secondes|secondi)\\b")
+    val absTime = Regex("\\b(?:a las|a la|at|as|alle|a|ore|vers)\\s+(\\d{1,2})(?:[:.h](\\d{2}))?\\s*(am|pm|a m|p m|de la manana|de la tarde|de la noche|da manha|da tarde|da noite|du matin|de l apres midi|du soir|di mattina|del pomeriggio|di sera)?")
+    val tomorrow = Regex("(?<!de la )\\b(manana|tomorrow|amanha|demain|domani)\\b")
+    val remindLead = Regex("^(me |de |que |to |that |d |di |de que |of )+")
+
+    val noteAdd = Regex("^(anota|anotame|anotar|apunta|apuntame|apuntar|toma nota|tome nota|guarda una nota|crea una nota|take a note|take note|note that|note down|write down|make a note|annota|annotami|prends note|note que|anote|nota que)\\b\\s*(que |de |that |:|di |disant |dizendo )?")
+    val noteRead = Regex("\\b(lee|leeme|leer|dime|decime|read|show|lis|leggi|le)\\s+(todas )?(mis |my |les |le |i |as |tus )?(notas|notes|apuntes|anotacoes|note)\\b")
+    val noteClear = Regex("\\b(borra|borrar|elimina|eliminar|delete|clear|erase|apaga|apague|supprime|cancella|limpia|vacia)\\s+(todas )?(mis |my |les |le |i |as |tus )?(notas|notes|apuntes|anotacoes|note)\\b")
+
+    val weather = Regex("\\b(clima|tiempo|weather|meteo|previsao|temperatura|temperature|pronostico|forecast|previsions|previsioni|llover|lluvia|llueve|rain|raining|chuva|pleuvoir|pleut|pluie|pioggia|piovere|piove|paraguas|umbrella|parapluie|ombrello)\\b")
+    val weatherCity = Regex("\\b(?:en|in|em|au|di|nel|sur|de|for|para)\\s+(?!hoy\\b|today\\b|manana\\b|tomorrow\\b|ahora\\b|now\\b)(.+)$")
+    val timeWords = Regex("(\\s+(hoy|today|manana|tomorrow|ahora|now|hoje|oggi|domani|amanha|demain|aujourd hui|esta noche|tonight))+$")
+    val battery = Regex("\\b(bateria|battery|batterie|batteria)\\b")
+    val storage = Regex("\\b(almacenamiento|espacio libre|espacio disponible|storage|espaco livre|espace libre|stockage|spazio libero|memoria libre)\\b")
+
+    val mediaPause = Regex("^(pausa|pausar|pause|reanuda|reanudar|resume|continua|continuar|continue|segue|reprends|riprendi)\\b|\\b(para|deten|detene|stop|ferma|arrete|pare|silencia|pausa|pause)\\s+(la |el |the |a |o |le )?(musica|music|cancion|song|musique|canzone)\\b")
+    val mediaNext = Regex("\\b(siguiente|proxima|proximo|next|skip|salta|saltar|suivante|prochaine|prossima|seguinte)\\b")
+    val mediaPrev = Regex("\\b(anterior|previous|precedente|precedent|prev)\\b")
+    val nowPlaying = Regex("(que suena|que esta sonando|que cancion es|que cancion suena|que musica es|que tema es|what.?s playing|what is playing|what song|qual musica|que musica esta|quelle chanson|quelle musique|che canzone|cosa suona|che musica)")
+    val look = Regex("(que es esto|que es eso|que es lo que veo|que ves|que estas viendo|mira esto|mira eso|what.?s (this|that)|what is (this|that)|what do you see|what am i looking at|look at this|describe esto|describe lo que ves|que e isso|que e isto|o que voce ve|qu est ce que c est|qu est ce que tu vois|che cos e questo|che cosa vedi|cosa vedi)")
+    val natOn = Regex("\\b(voz|voice|voix|voce)\\s+(natural|gemini|realista|real|humana|naturale|naturelle)\\b|\\b(natural|naturale|naturelle)\\s+(voice|voz|voix|voce)\\b")
+    val natOff = Regex("\\b(voz|voice|voix|voce)\\s+(del sistema|de sistema|system|clasica|classic|normal|robot|robotica|classique|di sistema)\\b|\\b(system|classic|normal)\\s+voice\\b")
+
     private fun cat(c: String) = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, c)
     /** Apps "de sistema" que se piden por categoría o ajuste, sin importar la marca del teléfono. */
     val aliases: List<Pair<Regex, () -> Intent>> = listOf(
@@ -120,8 +172,25 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     private var forceListen = false   // escucha una sola orden aunque suene música (botón de la notificación)
     private var holdUntil = 0L        // no escuchar hasta esta hora (tras poner música)
     private var lastSpokeAt = 0L
+    private var infoSpoken = false    // una acción de Gemini ya dijo su resultado en voz alta
+    private var pendingLook = ""      // pregunta que acompaña a la foto de la cámara
+    @Volatile private var naturalActive = false
+    @Volatile private var speakToken = 0
+    @Volatile private var currentTrack: AudioTrack? = null
+    private fun naturalVoice() = getSharedPreferences("jarvis", MODE_PRIVATE).getBoolean("natural", false)
     private fun musicMode() = getSharedPreferences("jarvis", MODE_PRIVATE).getBoolean("musicMode", true)
-    private val wake = Regex("\\b(jarvis|yarvis|jarbis|garvis|harvis|jarves|yarvi)\\b")
+    private var wakeCache: Regex? = null
+    private var wakeKey = ""
+    /** Palabra de activación: "Jarvis" y sus variantes, más las que pongas en la app. */
+    private val wake: Regex get() {
+        val extra = getSharedPreferences("jarvis", MODE_PRIVATE).getString("wakeWord", "").orEmpty()
+        val cached = wakeCache
+        if (cached != null && extra == wakeKey) return cached
+        wakeKey = extra
+        val words = extra.split(",", ";").map { norm(it) }.filter { it.length >= 3 }.map { Regex.escape(it) }
+        val alt = (listOf("jarvis|yarvis|jarbis|garvis|harvis|jarves|yarvi") + words).joinToString("|")
+        return Regex("\\b($alt)\\b").also { wakeCache = it }
+    }
     private lateinit var audio: AudioManager
     private val beepStreams = intArrayOf(AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_SYSTEM)
     private fun muteBeep(on: Boolean) {
@@ -143,7 +212,11 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     override fun onBind(i: Intent?): IBinder? = null
 
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
-        if (i?.action == "LISTEN_NOW") listenNow()
+        when (i?.action) {
+            "LISTEN_NOW" -> listenNow()
+            "MEDIA_PLAY_PAUSE" -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, false)
+            "MEDIA_NEXT" -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, false)
+        }
         return super.onStartCommand(i, flags, startId)
     }
 
@@ -161,6 +234,18 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
                 Notification.Action.Builder(
                     android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_btn_speak_now), "Hablar",
                     PendingIntent.getService(this, 1, Intent(this, JarvisService::class.java).setAction("LISTEN_NOW"), PendingIntent.FLAG_IMMUTABLE)
+                ).build()
+            )
+            .addAction(
+                Notification.Action.Builder(
+                    android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_pause), "Pausa",
+                    PendingIntent.getService(this, 2, Intent(this, JarvisService::class.java).setAction("MEDIA_PLAY_PAUSE"), PendingIntent.FLAG_IMMUTABLE)
+                ).build()
+            )
+            .addAction(
+                Notification.Action.Builder(
+                    android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_next), "Siguiente",
+                    PendingIntent.getService(this, 3, Intent(this, JarvisService::class.java).setAction("MEDIA_NEXT"), PendingIntent.FLAG_IMMUTABLE)
                 ).build()
             )
             .build()
@@ -182,12 +267,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
             @Deprecated("Deprecated in Java")
             override fun onError(id: String?) { resume() }
             fun resume() {
-                handler.post {
-                    speaking = false
-                    lastSpokeAt = System.currentTimeMillis()
-                    if (shutdownAfter) stopSelf()
-                    else { overlay.orb(if (awaiting) 1 else 0); startListening() }
-                }
+                handler.post { if (!naturalActive) finishSpeaking() }
             }
         })
         say(tr("online"))
@@ -198,6 +278,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         running = false
         instance = null
         muteBeep(false)
+        stopNatural()
         handler.removeCallbacksAndMessages(null)
         recognizer?.destroy(); tts?.shutdown(); overlay.detach()
         super.onDestroy()
@@ -286,10 +367,25 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         CommandStore.all(this).firstOrNull { cmd.contains(norm(it.trigger)) }?.let { exec(it, cmd); return }
         // 2) comandos básicos, en cualquier idioma
         val target = Langs.all.firstOrNull { Regex("\\b(${it.nameRx})\\b").containsMatchIn(cmd) }
+        val msgReq = parseMessage(cmd, rawCmd)
+        val noteMatch = Rx.noteAdd.find(cmd)
         when {
             emergencyPending && Rx.cancel.containsMatchIn(cmd) -> cancelEmergency()
             replyAction != null && Rx.reply.containsMatchIn(cmd) -> sendReply(rawCmd.substringAfter(" ", ""))
             replyAction != null && Rx.ignore.containsMatchIn(cmd) -> { replyAction = null; say(tr("done")) }
+            Rx.callVerb.containsMatchIn(cmd) -> callContact(cmd.replace(Rx.callVerb, "").trim())
+            msgReq != null -> sendMessageTo(msgReq.name, msgReq.body, msgReq.whatsapp, rawCmd)
+            Rx.remindVerb.containsMatchIn(cmd) -> reminderFromSpeech(cmd)
+            noteMatch != null -> {
+                val body = rawAfter(cmd, rawCmd, noteMatch.range.last + 1)
+                if (body.isBlank()) say(tr("noteq")) else addNote(body)
+            }
+            Rx.noteClear.containsMatchIn(cmd) -> clearNotes()
+            Rx.noteRead.containsMatchIn(cmd) -> readNotes()
+            Rx.look.containsMatchIn(cmd) -> lookWithCamera(rawCmd)
+            Rx.nowPlaying.containsMatchIn(cmd) -> nowPlaying()
+            Rx.natOn.containsMatchIn(cmd) -> setNatural(true)
+            Rx.natOff.containsMatchIn(cmd) -> setNatural(false)
             Rx.convOff.containsMatchIn(cmd) -> { convUntil = 0L; say(tr("convoff")) }
             Rx.conv.containsMatchIn(cmd) -> startConversation()
             Rx.drivingWord.containsMatchIn(cmd) && Rx.modeWord.containsMatchIn(cmd) -> setDriving(!Rx.offWord.containsMatchIn(cmd))
@@ -299,6 +395,12 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
             Rx.screenWord.containsMatchIn(cmd) && Rx.recVerb.containsMatchIn(cmd) -> startScreenRecord()
             Rx.translate.containsMatchIn(cmd) -> translateScreen(cmd)
             Rx.flash.containsMatchIn(cmd) -> flashlight(cmd)
+            Rx.weather.containsMatchIn(cmd) && cmd.split(" ").size <= 9 -> weather(weatherCity(cmd))
+            Rx.battery.containsMatchIn(cmd) && cmd.split(" ").size <= 8 -> batteryInfo()
+            Rx.storage.containsMatchIn(cmd) && cmd.split(" ").size <= 8 -> storageInfo()
+            Rx.mediaPause.containsMatchIn(cmd) && cmd.split(" ").size <= 6 -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            Rx.mediaNext.containsMatchIn(cmd) && cmd.split(" ").size <= 4 -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+            Rx.mediaPrev.containsMatchIn(cmd) && cmd.split(" ").size <= 4 -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
             Rx.shutdown.containsMatchIn(cmd) || Rx.shutdownStrict.containsMatchIn(cmd) -> shutdown()
             Rx.answer.containsMatchIn(cmd) -> answerCall()
             Rx.reject.containsMatchIn(cmd) -> endCall()
@@ -321,19 +423,71 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    /** Envía las preguntas generales al cerebro Gemini y conserva el contexto local. */
-    private fun askGemini(prompt: String) {
+    /** Envía la consulta al cerebro Gemini: puede responder con texto y/o pedir acciones del teléfono. */
+    private fun askGemini(prompt: String, image: String? = null) {
         overlay.showJarvis("Consultando JARVIS CORE…", 30000L)
-        JarvisAiClient.ask(this, prompt) { answer, error ->
-            if (alive) {
-                if (!answer.isNullOrBlank()) {
-                    // En voz alta, solo lo esencial (corta en una oración completa); el texto entero queda en pantalla
-                    val head = answer.take(380)
-                    val cut = head.lastIndexOfAny(charArrayOf('.', '!', '?'))
-                    val spoken = if (answer.length > 380 && cut > 80) head.substring(0, cut + 1) else head
-                    say(spoken, answer.take(700))
-                } else say(error ?: "No pude obtener una respuesta de Gemini.")
+        JarvisAiClient.ask(this, prompt, image) { r ->
+            if (!alive) return@ask
+            when {
+                r.actions.isNotEmpty() -> runAiActions(r.actions, r.reply)
+                !r.reply.isNullOrBlank() -> speakAnswer(r.reply)
+                else -> say(r.error ?: "No pude obtener una respuesta de Gemini.")
             }
+        }
+    }
+
+    /** En voz alta, solo lo esencial (corta en una oración completa); el texto entero queda en pantalla. */
+    private fun speakAnswer(answer: String) {
+        val head = answer.take(380)
+        val cut = head.lastIndexOfAny(charArrayOf('.', '!', '?'))
+        val spoken = if (answer.length > 380 && cut > 80) head.substring(0, cut + 1) else head
+        say(spoken, answer.take(700))
+    }
+
+    // ---------- Acciones que pide Gemini (function calling) ----------
+    private fun runAiActions(actions: List<AiAction>, reply: String?) {
+        quiet = true
+        infoSpoken = false
+        var t = 0L
+        for (a in actions.take(6)) {
+            handler.postDelayed({ execAi(a) }, t)
+            t += 1500L
+        }
+        handler.postDelayed({
+            quiet = false
+            if (!infoSpoken) {
+                if (!reply.isNullOrBlank()) speakAnswer(reply) else say(tr("done"))
+            }
+        }, t + 300L)
+    }
+
+    private fun execAi(a: AiAction) {
+        val g = a.args
+        when (a.name) {
+            "set_alarm" -> setAlarmAt(g.optInt("hour"), g.optInt("minute"))
+            "set_reminder" -> scheduleReminder(
+                System.currentTimeMillis() + maxOf(1L, g.optLong("minutes_from_now", 1L)) * 60_000L,
+                g.optString("text").ifBlank { S.t(lang, "remdef") }
+            )
+            "open_app" -> openApp(norm(g.optString("name")))
+            "play_song" -> playSong(g.optString("query"))
+            "call_contact" -> callContact(norm(g.optString("name")))
+            "send_message" -> sendMessageTo(norm(g.optString("contact")), g.optString("text"), g.optString("via").lowercase().contains("whats"))
+            "save_note" -> addNote(g.optString("text"))
+            "read_notes" -> readNotes()
+            "get_weather" -> weather(norm(g.optString("city")))
+            "get_battery" -> batteryInfo()
+            "get_storage" -> storageInfo()
+            "media_control" -> when (g.optString("action")) {
+                "next" -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+                "previous" -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                "now_playing" -> nowPlaying()
+                else -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            }
+            "flashlight" -> flashlight(if (g.optBoolean("on", true)) "on" else "off")
+            "set_volume" -> volume(g.optString("direction"))
+            "take_screenshot" -> screenshot()
+            "look_with_camera" -> lookWithCamera(g.optString("question"))
         }
     }
 
@@ -369,6 +523,31 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
             Action.DRIVING_ON -> setDriving(true)
             Action.DRIVING_OFF -> setDriving(false)
             Action.EMERGENCY -> emergency()
+            Action.CALL_CONTACT -> callContact(c.param.ifEmpty { cmd.replace(Rx.callVerb, "").trim() })
+            Action.SEND_MESSAGE -> {
+                val p = c.param.split("|").map { it.trim() }
+                if (p.size < 2 || p[0].isEmpty() || p[1].isEmpty()) say(tr("noteq"))
+                else sendMessageTo(norm(p[0]), p[1], p.getOrElse(2) { "" }.lowercase().contains("whats"))
+            }
+            Action.REMINDER -> {
+                val p = c.param.split("|", limit = 2)
+                val min = p[0].trim().toLongOrNull()
+                if (min == null) say(tr("remwhen"))
+                else scheduleReminder(System.currentTimeMillis() + min * 60_000L, p.getOrElse(1) { "" }.trim().ifEmpty { S.t(lang, "remdef") })
+            }
+            Action.NOTE_ADD -> if (c.param.isBlank()) say(tr("noteq")) else addNote(c.param)
+            Action.NOTE_READ -> readNotes()
+            Action.NOTE_CLEAR -> clearNotes()
+            Action.WEATHER -> weather(norm(c.param))
+            Action.BATTERY -> batteryInfo()
+            Action.STORAGE -> storageInfo()
+            Action.MUSIC_PAUSE -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            Action.MUSIC_NEXT -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+            Action.MUSIC_PREV -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            Action.NOW_PLAYING -> nowPlaying()
+            Action.LOOK -> lookWithCamera(c.param.ifEmpty { cmd })
+            Action.NATURAL_ON -> setNatural(true)
+            Action.NATURAL_OFF -> setNatural(false)
         }
     }
 
@@ -482,6 +661,16 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
             "idioma" -> Cmd("", Action.SET_LANGUAGE, arg)
             "buscar" -> Cmd("", Action.SEARCH, arg)
             "conduccion" -> Cmd("", if (norm(arg) == "off") Action.DRIVING_OFF else Action.DRIVING_ON)
+            "llamar" -> Cmd("", Action.CALL_CONTACT, arg)
+            "mensaje" -> Cmd("", Action.SEND_MESSAGE, arg)
+            "recordar" -> Cmd("", Action.REMINDER, arg)
+            "nota" -> Cmd("", Action.NOTE_ADD, arg)
+            "clima" -> Cmd("", Action.WEATHER, arg)
+            "bateria" -> Cmd("", Action.BATTERY)
+            "pausa" -> Cmd("", Action.MUSIC_PAUSE)
+            "siguiente" -> Cmd("", Action.MUSIC_NEXT)
+            "anterior" -> Cmd("", Action.MUSIC_PREV)
+            "mirar" -> Cmd("", Action.LOOK, arg)
             else -> null
         }
     }
@@ -563,7 +752,9 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun lastLocation(): Location? {
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return null
+        val hasLoc = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!hasLoc) return null
         val lm = getSystemService(LocationManager::class.java)
         return runCatching {
             listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
@@ -586,6 +777,279 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         val num = getSharedPreferences("jarvis", MODE_PRIVATE).getString("emNumber", "911").orEmpty().ifBlank { "911" }
         launch(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$num")))
     }
+
+    // ---------- Versión 4.0: llamadas, mensajes, notas, recordatorios, clima, música, cámara ----------
+    private class MsgReq(val name: String, val body: String, val whatsapp: Boolean)
+
+    /** Texto original (con mayúsculas y acentos) a partir de una posición del texto normalizado. */
+    private fun rawAfter(cmd: String, rawCmd: String, idx: Int): String {
+        val src = if (norm(rawCmd).length == cmd.length) rawCmd else cmd
+        return src.substring(minOf(idx, src.length)).trim(' ', ',', '.', ':')
+    }
+
+    /** "mándale un WhatsApp a Juan que llego tarde" -> contacto, texto y canal. */
+    private fun parseMessage(cmd: String, rawCmd: String): MsgReq? {
+        if (!Rx.sendVerb.containsMatchIn(cmd)) return null
+        val sp = Rx.sendSplit.find(cmd) ?: return null
+        val head = cmd.substring(0, sp.range.first)
+        val body = rawAfter(cmd, rawCmd, sp.range.last + 1)
+        var name = head.replace(Rx.sendVerb, "").trim().replace(Rx.sendNameStrip, "").trim().replace(Rx.sendNameTail, "").trim()
+        if (name.isBlank() || body.isBlank() || name.split(" ").size > 3) return null
+        return MsgReq(name, body, Rx.whatsappWord.containsMatchIn(head))
+    }
+
+    private fun isNumber(s: String) = s.any { it.isDigit() } && s.all { it.isDigit() || it in "+ -" }
+
+    private fun hasPerm(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    // ---------- Llamar ----------
+    private fun callContact(rawName: String) {
+        val name = rawName.replace(Rx.nameStrip, "").trim()
+        if (name.length < 2) return say(tr("callq"))
+        val number: String
+        val shown: String
+        if (isNumber(name)) {
+            number = name.replace(" ", "").replace("-", "")
+            shown = name
+        } else {
+            if (!hasPerm(Manifest.permission.READ_CONTACTS)) return say(tr("nocontactperm"))
+            val hit = Contacts.find(this, name) ?: return say(tr("nocontact", name))
+            number = hit.number
+            shown = hit.name
+        }
+        say(tr("calling", shown))
+        val uri = Uri.parse("tel:" + Uri.encode(number))
+        handler.postDelayed({
+            val action = if (hasPerm(Manifest.permission.CALL_PHONE)) Intent.ACTION_CALL else Intent.ACTION_DIAL
+            runCatching { launch(Intent(action, uri)) }
+        }, 1500)
+    }
+
+    // ---------- Mensajes (SMS directo o WhatsApp) ----------
+    private fun sendMessageTo(rawName: String, body: String, whatsapp: Boolean, original: String = "") {
+        val name = rawName.replace(Rx.nameStrip, "").trim()
+        val hit: Contacts.Hit? = if (isNumber(name)) {
+            Contacts.Hit(name, name.replace(" ", "").replace("-", ""), null)
+        } else {
+            if (!hasPerm(Manifest.permission.READ_CONTACTS)) return say(tr("nocontactperm"))
+            Contacts.find(this, name)
+        }
+        if (hit == null) {
+            // Puede ser una orden general ("escribe un poema que rime"): se la pasamos a Gemini
+            if (original.isNotBlank() && JarvisAiClient.backendUrl(this).isNotBlank()) return askGemini(original)
+            return say(tr("nocontact", name))
+        }
+        if (whatsapp) sendWhatsApp(hit, body) else sendSms(hit, body)
+    }
+
+    private fun sendSms(hit: Contacts.Hit, body: String) {
+        if (!hasPerm(Manifest.permission.SEND_SMS)) return say(tr("emnoperm"))
+        val sms = smsManager()
+        val ok = runCatching { sms.sendMultipartTextMessage(hit.number, null, sms.divideMessage(body), null, null) }.isSuccess
+        say(if (ok) tr("smssent", hit.name) else tr("emnoperm"))
+    }
+
+    private fun sendWhatsApp(hit: Contacts.Hit, body: String) {
+        val num = (hit.e164 ?: hit.number).filter { it.isDigit() }
+        val uri = Uri.parse("https://wa.me/$num?text=" + Uri.encode(body))
+        val ok = runCatching { launch(Intent(Intent.ACTION_VIEW, uri).setPackage("com.whatsapp")) }.isSuccess
+        if (!ok && runCatching { launch(Intent(Intent.ACTION_VIEW, uri)) }.isFailure) return say(tr("noapp", "WhatsApp"))
+        tryAutoSend(hit.name, 0)
+    }
+
+    /** Intenta tocar el botón "Enviar" de WhatsApp con el servicio de accesibilidad. */
+    private fun tryAutoSend(name: String, attempt: Int) {
+        handler.postDelayed({
+            val clicked = JarvisAccessibility.instance?.clickByDesc("enviar", "send", "envoyer", "invia") == true
+            when {
+                clicked -> say(tr("wasent", name))
+                attempt < 2 -> tryAutoSend(name, attempt + 1)
+                else -> say(tr("waopen", name))
+            }
+        }, if (attempt == 0) 3500L else 1500L)
+    }
+
+    // ---------- Recordatorios ----------
+    private fun reminderFromSpeech(cmd: String) {
+        var text = cmd.replace(Rx.remindVerb, "").trim()
+        val now = System.currentTimeMillis()
+        var at: Long? = null
+        val half = Rx.halfHour.find(text)
+        val rel = Rx.relTime.find(text)
+        if (half != null) {
+            at = now + 30 * 60_000L
+            text = text.removeRange(half.range)
+        } else if (rel != null) {
+            val n = rel.groupValues[1].toLongOrNull() ?: 1L
+            val u = rel.groupValues[2]
+            val ms = when {
+                u.startsWith("seg") || u.startsWith("sec") -> n * 1000L
+                u.startsWith("min") -> n * 60_000L
+                else -> n * 3_600_000L
+            }
+            at = now + ms
+            text = text.removeRange(rel.range)
+        } else {
+            val a = Rx.absTime.find(text)
+            if (a != null) {
+                var h = a.groupValues[1].toInt()
+                val min = a.groupValues[2].toIntOrNull() ?: 0
+                if (h > 23 || min > 59) return say(tr("remwhen"))
+                if (Rx.pm.containsMatchIn(a.groupValues[3]) && h < 12) h += 12
+                val tomorrow = Rx.tomorrow.find(text)
+                val cal = Calendar.getInstance().apply {
+                    set(Calendar.HOUR_OF_DAY, h); set(Calendar.MINUTE, min); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                }
+                if (tomorrow != null || cal.timeInMillis <= now) cal.add(Calendar.DAY_OF_YEAR, 1)
+                at = cal.timeInMillis
+                text = text.removeRange(a.range)
+                if (tomorrow != null) text = text.replace(Rx.tomorrow, " ")
+            }
+        }
+        val when0 = at ?: return say(tr("remwhen"))
+        text = text.replace(Regex("\\s+"), " ").trim().replace(Rx.remindLead, "").trim()
+        scheduleReminder(when0, text.ifBlank { S.t(lang, "remdef") })
+    }
+
+    private fun scheduleReminder(at: Long, text: String) {
+        Reminders.schedule(this, at, text)
+        say(tr("remset", SimpleDateFormat("HH:mm", Locale.US).format(Date(at))))
+    }
+
+    /** Lo llama ReminderReceiver cuando llega la hora. */
+    fun onReminder(text: String) {
+        handler.post { say(tr("remfire", text), text, force = true) }
+    }
+
+    // ---------- Notas ----------
+    private fun addNote(text: String) {
+        NotesStore.add(this, text.trim())
+        say(tr("noteadd"))
+    }
+
+    private fun readNotes() {
+        val notes = NotesStore.all(this)
+        if (notes.isEmpty()) return sayInfo(tr("nonotes"))
+        val shown = notes.takeLast(10).mapIndexed { i, n -> "${i + 1}. $n" }.joinToString("\n")
+        sayInfo(tr("noteread", notes.takeLast(5).joinToString(". ")), shown.take(700))
+    }
+
+    private fun clearNotes() {
+        NotesStore.clear(this)
+        say(tr("notedel"))
+    }
+
+    // ---------- Clima ----------
+    private fun weatherCity(cmd: String): String {
+        val w = Rx.weather.find(cmd) ?: return ""
+        val after = cmd.substring(w.range.last + 1)
+        val m = Rx.weatherCity.find(after) ?: return ""
+        return m.groupValues[1].replace(Rx.timeWords, "")
+            .replace(Regex("^(la ciudad de |the city of |la ville de |la citta di |a cidade de )"), "").trim()
+    }
+
+    private fun weather(city: String) {
+        infoSpoken = true
+        val loc = if (city.isBlank()) lastLocation()?.let { it.latitude to it.longitude } else null
+        if (city.isBlank() && loc == null) return sayInfo(tr("wxnoloc"))
+        val code = lang.code
+        Thread {
+            val r = runCatching { Wx.fetch(code, city, loc) }.getOrNull()
+            handler.post {
+                if (!alive) return@post
+                if (r == null) sayInfo(tr("wxfail")) else {
+                    val place = r.place.ifBlank { S.t(lang, "wxhere") }
+                    sayInfo(tr("wx", place, S.t(lang, Wx.conditionKey(r.code)), r.temp, r.max, r.min, r.rain))
+                }
+            }
+        }.start()
+    }
+
+    // ---------- Batería y espacio ----------
+    private fun batteryInfo() {
+        val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return sayInfo(tr("wxfail"))
+        val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+        val pct = if (level < 0) 0 else level * 100 / scale
+        val st = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val charging = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
+        sayInfo(tr(if (charging) "batchg" else "bat", pct))
+    }
+
+    private fun storageInfo() {
+        val st = StatFs(Environment.getDataDirectory().path)
+        sayInfo(tr("sto", st.availableBytes / 1e9, st.totalBytes / 1e9))
+    }
+
+    // ---------- Música ----------
+    private fun mediaKey(code: Int, speak: Boolean = true) {
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        if (speak) say(tr("done"))
+    }
+
+    /** Qué suena ahora (necesita el acceso a notificaciones que ya usa el modo conducción). */
+    private fun nowPlaying() {
+        val md = runCatching {
+            val msm = getSystemService(MediaSessionManager::class.java)
+            val sessions = msm.getActiveSessions(ComponentName(this, NotifService::class.java))
+            (sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: sessions.firstOrNull())?.metadata
+        }.getOrNull()
+        val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE)
+        if (title.isNullOrBlank()) return sayInfo(tr("nonowplay"))
+        val artist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+        sayInfo(tr("nowplay", if (artist.isNullOrBlank()) title else "$title, $artist"))
+    }
+
+    // ---------- Cámara: "¿qué es esto?" ----------
+    private fun lookWithCamera(question: String) {
+        if (JarvisAiClient.backendUrl(this).isBlank()) return say(tr("looknocore"))
+        if (!hasPerm(Manifest.permission.CAMERA)) return say(tr("looknoperm"))
+        if (!Settings.canDrawOverlays(this)) return say(tr("recoverlay"))
+        pendingLook = S.t(lang, "lookprompt", question.ifBlank { "describe lo que ves" })
+        say(tr("lookstart"))
+        handler.postDelayed({ runCatching { launch(Intent(this, CameraCaptureActivity::class.java)) } }, 1200)
+    }
+
+    /** Lo llama CameraCaptureActivity con la ruta de la foto (o null si falló). */
+    fun onPhotoTaken(path: String?) {
+        handler.post {
+            if (!alive) return@post
+            if (path == null) return@post say(tr("lookfail"))
+            Thread {
+                val b64 = encodeImage(path)
+                handler.post {
+                    if (!alive) return@post
+                    if (b64 == null) say(tr("lookfail")) else askGemini(pendingLook, b64)
+                }
+            }.start()
+        }
+    }
+
+    /** Reduce la foto a 1024 px, la endereza según EXIF y la pasa a base64. */
+    private fun encodeImage(path: String): String? = runCatching {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, opts)
+        var sample = 1
+        while (maxOf(opts.outWidth, opts.outHeight) / sample > 2048) sample *= 2
+        val decoded = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: return@runCatching null
+        val rot = when (ExifInterface(path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+        val scale = 1024f / maxOf(decoded.width, decoded.height)
+        val m = Matrix().apply {
+            if (rot != 0f) postRotate(rot)
+            if (scale < 1f) postScale(scale, scale)
+        }
+        val bmp = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, m, true)
+        val out = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.JPEG, 80, out)
+        Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }.getOrNull()
 
     private fun setLanguage(l: Lang) {
         Langs.save(this, l.code)
@@ -688,6 +1152,10 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
             else -> 0
         }
         if (Rx.pm.containsMatchIn(cmd) && h < 12) h += 12
+        setAlarmAt(h, min)
+    }
+
+    private fun setAlarmAt(h: Int, min: Int) {
         launch(Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, h)
             .putExtra(AlarmClock.EXTRA_MINUTES, min).putExtra(AlarmClock.EXTRA_SKIP_UI, true))
         say(tr("alarmset", h, min))
@@ -746,7 +1214,93 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         if (!ttsReady || (quiet && !force)) return
         overlay.orb(2)
         speaking = true; recognizer?.cancel()
+        stopNatural()
+        if (naturalVoice() && speakIn.code == lang.code && JarvisAiClient.naturalAvailable(this)) speakNatural(t, speakIn)
+        else speakSystem(t, speakIn)
+    }
+
+    /** Dice un resultado (clima, batería, notas...) aunque haya una rutina o acciones de Gemini en curso. */
+    private fun sayInfo(t: String, shown: String = t) {
+        infoSpoken = true
+        say(t, shown, force = true)
+    }
+
+    private fun speakSystem(t: String, speakIn: Lang) {
         tts?.language = Langs.locale(speakIn)
         tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "u")
+    }
+
+    private fun finishSpeaking() {
+        speaking = false
+        lastSpokeAt = System.currentTimeMillis()
+        if (shutdownAfter) stopSelf()
+        else { overlay.orb(if (awaiting) 1 else 0); startListening() }
+    }
+
+    // ---------- Voz natural (Gemini TTS a través de tu servidor) ----------
+    private fun stopNatural() {
+        speakToken++
+        naturalActive = false
+        currentTrack?.let { runCatching { it.pause(); it.flush() } }
+    }
+
+    private fun speakNatural(t: String, speakIn: Lang) {
+        val my = speakToken
+        naturalActive = true
+        tts?.stop()
+        Thread {
+            val audioData = JarvisAiClient.tts(this, t)
+            if (audioData == null) {
+                handler.post { if (my == speakToken && alive) { naturalActive = false; speakSystem(t, speakIn) } }
+                return@Thread
+            }
+            playPcm(audioData.first, audioData.second, my)
+            handler.post { if (my == speakToken && alive) { naturalActive = false; finishSpeaking() } }
+        }.start()
+    }
+
+    /** Reproduce audio PCM 16 bits mono. Bloquea hasta terminar o hasta que otra frase lo interrumpa. */
+    private fun playPcm(pcm: ByteArray, rate: Int, token: Int) {
+        val track = runCatching {
+            val minBuf = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            AudioTrack.Builder()
+                .setAudioAttributes(AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .setAudioFormat(AudioFormat.Builder()
+                    .setSampleRate(rate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+                .setBufferSizeInBytes(maxOf(minBuf, 8192))
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+        }.getOrNull() ?: return
+        currentTrack = track
+        try {
+            track.play()
+            var off = 0
+            while (off < pcm.size && token == speakToken) {
+                val n = track.write(pcm, off, minOf(4096, pcm.size - off))
+                if (n <= 0) break
+                off += n
+            }
+            val totalFrames = pcm.size / 2
+            val deadline = System.currentTimeMillis() + totalFrames * 1000L / rate + 1500L
+            while (token == speakToken && track.playbackHeadPosition < totalFrames && System.currentTimeMillis() < deadline) {
+                Thread.sleep(40)
+            }
+        } catch (e: Exception) {
+            // si el audio falla, simplemente se corta
+        } finally {
+            runCatching { track.stop() }
+            runCatching { track.release() }
+            if (currentTrack === track) currentTrack = null
+        }
+    }
+
+    private fun setNatural(on: Boolean) {
+        if (on && JarvisAiClient.backendUrl(this).isBlank()) return say(tr("natno"))
+        getSharedPreferences("jarvis", MODE_PRIVATE).edit().putBoolean("natural", on).apply()
+        say(tr(if (on) "natyes" else "natoff"))
     }
 }

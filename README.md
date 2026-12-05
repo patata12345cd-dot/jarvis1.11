@@ -43,12 +43,12 @@ GitHub Actions runs the same debug build on pushes and pull requests to `main` o
 ## Notes
 
 - Android speech recognition availability and continuous listening behavior depend on the device's recognition service, OS version, microphone permission, and foreground-service rules.
-- The first Gemini integration is text chat with local conversation history. Function calling that actually triggers Android actions, camera/image input, and streaming speech responses are later milestones; Gemini text responses do not directly control the device.
+- Gemini can now request phone actions through function calling (see 4.0 below); the app executes them locally and the server never touches the device.
 - The conversation database is app-private local storage. The last 12 messages are sent to the configured backend as context for each request.
 
 ### Gemini API choice
 
-This first release uses the supported `generateContent` REST endpoint with the stable `gemini-3.8-flash` model, while keeping conversation turns in the app's local SQLite database. Google's current documentation recommends the Interactions API for new agentic workflows; we will migrate the orchestration layer when we add tool/function calling so that Android actions can be requested and verified as structured tool calls. The current chat endpoint is intentionally text-only and does not execute device actions.
+This first release uses the supported `generateContent` REST endpoint with the stable `gemini-3.8-flash` model, while keeping conversation turns in the app's local SQLite database. Google's current documentation recommends the Interactions API for new agentic workflows; we will migrate the orchestration layer when we add tool/function calling so that Android actions can be requested and verified as structured tool calls. The `/chat` endpoint returns `{ reply, actions }`; the Android app is the only thing that executes actions.
 
 ## Versión 3.0: modos nuevos
 
@@ -59,3 +59,30 @@ Todos funcionan por voz y se pueden disparar también desde **Funciones disponib
 - **Modo conducción:** lee en voz alta los mensajes que llegan y permite responder por voz (requiere acceso a notificaciones).
 - **Emergencia:** a los 10 s manda un SMS con la ubicación a los contactos guardados y abre el marcador; se cancela diciendo "cancela". No reemplaza el SOS del teléfono.
 - Preguntas generales: si hay servidor Gemini configurado se usa JARVIS CORE; si no, se busca en Wikipedia como antes. En voz alta solo se lee lo esencial; el texto completo queda en pantalla.
+
+## Versión 4.0: novedades
+
+Todo funciona por voz (sin servidor, con las frases de abajo) y, si configuraste JARVIS CORE, también hablando libremente: Gemini decide qué herramientas usar.
+
+- **Gemini con acciones (function calling):** "ponme una alarma a las 7 y abrí el mapa". El servidor devuelve `actions`; la app las ejecuta en el teléfono.
+- **Llamadas y mensajes:** "llama a mamá", "mándale un SMS a Juan que llego tarde", "mándale un WhatsApp a Ana que ya salí". El SMS sale directo; el WhatsApp se abre con el mensaje y la app intenta tocar *Enviar* con el servicio de accesibilidad (si no puede, te avisa que toques enviar).
+- **Recordatorios:** "recuérdame en 2 horas sacar la ropa", "recuérdame mañana a las 8 llamar al médico". Avisan con notificación y voz, y sobreviven a reiniciar el teléfono.
+- **Notas:** "anota que compré leche", "lee mis notas", "borra mis notas" (también se ven en la app).
+- **Clima, batería y espacio:** "¿va a llover?", "clima en Madrid", "¿cuánta batería me queda?", "¿cuánto espacio libre tengo?". El clima usa Open-Meteo (gratis, sin clave).
+- **Música:** "pausa", "siguiente", "canción anterior", "¿qué suena?". La notificación de Jarvis suma botones de Pausa y Siguiente (útil porque con música sonando Jarvis no escucha).
+- **Palabra de activación propia** (en la app, además de "Jarvis") y **voz natural** con Gemini TTS ("Jarvis, voz natural" / "voz del sistema"). Si el servidor falla, vuelve sola a la voz del sistema.
+- **Cámara:** "¿qué es esto?" saca una foto con la cámara trasera y Gemini la describe. La foto se reduce a 1024 px, se envía a tu servidor y no se guarda en el historial (solo el texto).
+
+### Permisos nuevos
+
+Contactos, llamadas, cámara, SMS y ubicación se piden con el botón **5** de *Configuración inicial*. "¿Qué suena?" usa el acceso a notificaciones (botón **6**). La cámara por voz necesita también el permiso de "mostrar sobre otras apps".
+
+### Servidor
+
+`/chat` ahora acepta `now` y `image` y devuelve `actions`. Nuevo `POST /tts` (variables opcionales `GEMINI_TTS_MODEL` y `GEMINI_TTS_VOICE`). El límite pasó a 90 pedidos por minuto por IP porque cada frase con voz natural es un pedido.
+
+### Notas de esta versión
+
+- Las órdenes en modo manos libres con música sonando siguen requiriendo el botón "Hablar" de la notificación.
+- Android no deja a una app encender o apagar Wi-Fi o Bluetooth por su cuenta; "abre wifi" abre los ajustes.
+- Esta versión no fue compilada en el entorno donde se escribió: compilá con GitHub Actions o `gradle :app:assembleDebug` y revisá cualquier error.
