@@ -1189,31 +1189,8 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         JarvisAiClient.search(this, q) { answer, error ->
             if (!alive) return@search
             if (!answer.isNullOrBlank()) say(answer.take(900))
-            else {
-                say(error ?: "No pude obtener resultados de SearXNG.")
-            }
+            else say(error ?: "No pude obtener resultados de SearXNG.")
         }
-        /* Búsqueda web centralizada en JARVIS Core + SearXNG. */
-        return
-        Thread {
-            val answer = runCatching {
-                val url = "https://$code.wikipedia.org/w/api.php?action=query&format=json&prop=extracts&exintro=1&explaintext=1" +
-                    "&generator=search&gsrlimit=1&gsrsearch=" + URLEncoder.encode(q.ifEmpty { raw }, "UTF-8")
-                val c = URL(url).openConnection() as HttpURLConnection
-                c.setRequestProperty("User-Agent", "JarvisApp/1.0"); c.connectTimeout = 8000; c.readTimeout = 8000
-                val pages = org.json.JSONObject(c.inputStream.bufferedReader().readText())
-                    .getJSONObject("query").getJSONObject("pages")
-                val ex = pages.getJSONObject(pages.keys().next()).getString("extract")
-                ex.split(Regex("(?<=[.!?])\\s+")).take(2).joinToString(" ").take(350)
-            }.getOrNull()
-            handler.post {
-                if (!answer.isNullOrBlank()) say("$answer ${n()}.")
-                else {
-                    launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?hl=$code&q=" + URLEncoder.encode(raw, "UTF-8"))))
-                    say(tr("nosearch"))
-                }
-            }
-        }.start()
     }
 
     /** t = lo que dice en voz alta; shown = lo que muestra en el cuadro; speakIn = idioma de la voz. */
