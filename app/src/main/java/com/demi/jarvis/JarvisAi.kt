@@ -47,13 +47,13 @@ class JarvisMemoryDb(context: Context) : SQLiteOpenHelper(context, "jarvis_memor
     fun clear() { writableDatabase.delete("messages", null, null) }
 }
 
-/** Una acción del teléfono que Gemini pidió ejecutar (function calling). */
+/** Una acción del teléfono que Groq pidió ejecutar (function calling). */
 class AiAction(val name: String, val args: JSONObject)
 
 /** Respuesta del cerebro: texto, acciones a ejecutar y/o un error. */
 class AiResult(val reply: String?, val actions: List<AiAction>, val error: String?)
 
-/** Talks only to the user's private backend. The Gemini API key is never shipped in this APK. */
+/** Talks only to the user's private backend. The Groq API key is never shipped in this APK. */
 object JarvisAiClient {
     private const val PREFS = "jarvis_ai"
     private const val URL_KEY = "backend_url"
@@ -86,7 +86,7 @@ object JarvisAiClient {
         val token = prefs.getString(TOKEN_KEY, "") ?: ""
         if (baseUrl.isBlank() || !baseUrl.startsWith("https://")) {
             Handler(Looper.getMainLooper()).post {
-                callback(AiResult(null, emptyList(), "Primero configurá la URL HTTPS de tu servidor Gemini en Ajustes de IA."))
+                callback(AiResult(null, emptyList(), "Primero configurá la URL HTTPS de tu servidor JARVIS Core en Ajustes."))
             }
             return
         }
@@ -126,12 +126,12 @@ object JarvisAiClient {
                             if (name.isNotBlank()) actions.add(AiAction(name, o.optJSONObject("args") ?: JSONObject()))
                         }
                     }
-                    if (answer == null && actions.isEmpty()) error = "Gemini devolvió una respuesta vacía."
+                    if (answer == null && actions.isEmpty()) error = "Groq devolvió una respuesta vacía."
                     else memory.add("model", answer ?: "[acciones: " + actions.joinToString { it.name } + "]")
                 }
             } catch (e: Exception) {
                 error = when (e) {
-                    is java.net.SocketTimeoutException -> "Gemini tardó demasiado en responder."
+                    is java.net.SocketTimeoutException -> "Groq tardó demasiado en responder."
                     else -> "No pude conectar con Jarvis Core: ${e.localizedMessage ?: "error de conexión"}"
                 }
             }
@@ -140,38 +140,38 @@ object JarvisAiClient {
         }.start()
     }
 
-    /** Voz natural: pide el audio (PCM 16 bits mono) al servidor. Bloquea: llamar desde un hilo. */
-    fun tts(context: Context, text: String): Pair<ByteArray, Int>? {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    /** SearXNG se consulta desde el backend; la clave/configuración nunca vive en el APK. */
+    fun search(context: Context, query: String, callback: (String?, String?) -> Unit) {
+        val app = context.applicationContext
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val baseUrl = prefs.getString(URL_KEY, "")?.trim()?.trimEnd('/') ?: ""
         val token = prefs.getString(TOKEN_KEY, "") ?: ""
-        if (!baseUrl.startsWith("https://")) return null
-        return try {
-            val body = JSONObject().put("text", text.take(600))
-            val c = (URL("$baseUrl/tts").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 8000
-                readTimeout = 25000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer $token")
-            }
-            c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            if (c.responseCode !in 200..299) {
-                c.disconnect()
-                ttsOffUntil = System.currentTimeMillis() + 60_000
-                return null
-            }
-            val json = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-            c.disconnect()
-            val audio = json.optString("audio")
-            if (audio.isBlank()) {
-                ttsOffUntil = System.currentTimeMillis() + 60_000
-                null
-            } else Pair(Base64.decode(audio, Base64.DEFAULT), json.optInt("sampleRate", 24000))
-        } catch (e: Exception) {
-            ttsOffUntil = System.currentTimeMillis() + 60_000
-            null
+        if (!baseUrl.startsWith("https://")) {
+            Handler(Looper.getMainLooper()).post { callback(null, "Configurá la URL HTTPS de JARVIS Core.") }
+            return
         }
+        Thread {
+            var answer: String? = null
+            var error: String? = null
+            try {
+                val body = JSONObject().put("query", query.take(500))
+                val c = (URL("$baseUrl/search").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 10000; readTimeout = 18000; doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer $token")
+                }
+                c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                val status = c.responseCode
+                val stream = if (status in 200..299) c.inputStream else c.errorStream
+                val json = JSONObject(stream?.bufferedReader()?.use { it.readText() }.orEmpty().ifBlank { "{}" })
+                c.disconnect()
+                if (status in 200..299) answer = json.optString("reply").takeIf { it.isNotBlank() }
+                else error = json.optString("error", "Error de búsqueda HTTP $status")
+            } catch (e: Exception) { error = "No pude consultar SearXNG: ${e.localizedMessage ?: "error de conexión"}" }
+            Handler(Looper.getMainLooper()).post { callback(answer, error) }
+        }.start()
     }
+
+    /** La voz 4.1 usa el motor TTS instalado en Android; no depende de Groq. */
+    fun tts(context: Context, text: String): Pair<ByteArray, Int>? = null
 }
