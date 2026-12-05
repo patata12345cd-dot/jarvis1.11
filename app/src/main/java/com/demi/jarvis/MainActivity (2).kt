@@ -1,0 +1,185 @@
+package com.demi.jarvis
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.*
+
+class MainActivity : Activity() {
+    private val BG = 0xFF050B18.toInt()
+    private val CARD = 0xFF0C1A33.toInt()
+    private val CYAN = 0xFF4FC3F7.toInt()
+    private val MUTED = 0xFF8FA3BF.toInt()
+    private val LINE = 0x3329B6F6
+    private lateinit var list: LinearLayout
+    private lateinit var status: TextView
+    private lateinit var mainBtn: Button
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun shape(color: Int, radius: Int, stroke: Int = 0) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat(); if (stroke != 0) setStroke(dp(1), stroke)
+    }
+    private fun lp(top: Int = 0) = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    ).apply { topMargin = dp(top) }
+
+    private fun text(t: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+        text = t; textSize = size; setTextColor(color)
+        if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+    }
+
+    private fun card(title: String, subtitle: String? = null): LinearLayout {
+        val c = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = shape(CARD, 20, LINE)
+            setPadding(dp(18), dp(16), dp(18), dp(18)); layoutParams = lp(16)
+        }
+        c.addView(text(title, 17f, Color.WHITE, true))
+        if (subtitle != null) c.addView(text(subtitle, 13f, MUTED).apply { setPadding(0, dp(2), 0, 0) })
+        return c
+    }
+
+    private fun mainButton(): Button = Button(this).apply {
+        isAllCaps = false; stateListAnimator = null; textSize = 16f; setTextColor(Color.WHITE)
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        setPadding(dp(16), dp(16), dp(16), dp(16)); layoutParams = lp(18)
+    }
+
+    private fun gradient(a: Int, b: Int) = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(a, b)).apply {
+        cornerRadius = dp(28).toFloat()
+    }
+
+    private fun ghost(t: String, onClick: () -> Unit) = Button(this).apply {
+        text = t; isAllCaps = false; stateListAnimator = null; textSize = 14f; setTextColor(CYAN)
+        gravity = Gravity.CENTER_VERTICAL or Gravity.START
+        background = shape(0x00000000, 14, 0x8829B6F6.toInt()); setPadding(dp(16), dp(12), dp(16), dp(12))
+        layoutParams = lp(10); setOnClickListener { onClick() }
+    }
+
+    private fun field(h: String) = EditText(this).apply {
+        hint = h; setHintTextColor(MUTED); setTextColor(Color.WHITE); textSize = 15f; setSingleLine()
+        background = shape(0xFF091427.toInt(), 12, LINE); setPadding(dp(14), dp(12), dp(14), dp(12))
+        layoutParams = lp(10)
+    }
+
+    override fun onCreate(s: Bundle?) {
+        super.onCreate(s)
+        window.statusBarColor = BG
+        window.navigationBarColor = BG
+        window.decorView.systemUiVisibility = 0
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(28), dp(20), dp(32))
+        }
+
+        // Cabecera
+        root.addView(OrbView(this).apply { intensity = 0.6f; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(210)) })
+        root.addView(text("J A R V I S", 30f, CYAN, true).apply { gravity = Gravity.CENTER })
+        root.addView(text("Tu asistente de voz", 14f, MUTED).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) })
+        status = text("", 13f, MUTED, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, 0) }
+        root.addView(status)
+        mainBtn = mainButton().apply {
+            setOnClickListener {
+                if (JarvisService.running) stopService(Intent(this@MainActivity, JarvisService::class.java))
+                else startForegroundService(Intent(this@MainActivity, JarvisService::class.java))
+                Handler(Looper.getMainLooper()).postDelayed({ updateStatus() }, 600)
+                Handler(Looper.getMainLooper()).postDelayed({ updateStatus() }, 1800)
+            }
+        }
+        root.addView(mainBtn)
+
+        // Configuración inicial
+        val setup = card("Configuración inicial", "Hacelo una sola vez, en orden")
+        setup.addView(ghost("1   Micrófono y notificaciones") {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS), 1)
+        })
+        setup.addView(ghost("2   Mostrar cuadros sobre otras apps") {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        })
+        setup.addView(ghost("3   Accesibilidad (capturas, inicio, atrás)") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        })
+        setup.addView(ghost("4   No molestar (silencia el pitido)") {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        })
+        root.addView(setup)
+
+        // Comandos
+        val cmds = card("Mis comandos", "Decí \"Jarvis\" y la frase")
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = lp(6) }
+        cmds.addView(list)
+        root.addView(cmds)
+
+        // Agregar comando
+        val add = card("Agregar comando")
+        val trig = field("Frase (ej: clipea eso)")
+        val spin = Spinner(this).apply {
+            adapter = object : ArrayAdapter<String>(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, Action.values().map { it.name }) {
+                override fun getView(p: Int, v: View?, parent: ViewGroup): View =
+                    (super.getView(p, v, parent) as TextView).apply { setTextColor(Color.WHITE) }
+            }
+            background = shape(0xFF091427.toInt(), 12, LINE); setPadding(dp(8), dp(6), dp(8), dp(6)); layoutParams = lp(10)
+        }
+        val param = field("Parámetro (app, URL o texto; opcional)")
+        add.addView(trig); add.addView(spin); add.addView(param)
+        add.addView(Button(this).apply {
+            text = "Agregar"; isAllCaps = false; stateListAnimator = null; setTextColor(Color.WHITE); textSize = 15f
+            background = gradient(0xFF29B6F6.toInt(), 0xFF1565C0.toInt()); layoutParams = lp(14)
+            setOnClickListener {
+                val t = trig.text.toString().trim()
+                if (t.isNotEmpty()) {
+                    val l = CommandStore.all(this@MainActivity)
+                    l.add(Cmd(t, Action.valueOf(spin.selectedItem as String), param.text.toString().trim()))
+                    CommandStore.save(this@MainActivity, l); trig.setText(""); param.setText(""); refresh()
+                }
+            }
+        })
+        root.addView(add)
+
+        setContentView(ScrollView(this).apply { setBackgroundColor(BG); addView(root) })
+        refresh()
+    }
+
+    override fun onResume() { super.onResume(); updateStatus() }
+
+    private fun updateStatus() {
+        val on = JarvisService.running
+        status.text = if (on) "●  ACTIVO, ESCUCHANDO" else "○  DETENIDO"
+        status.setTextColor(if (on) 0xFF66BB6A.toInt() else MUTED)
+        mainBtn.text = if (on) "DETENER JARVIS" else "INICIAR JARVIS"
+        mainBtn.background = if (on) gradient(0xFFEF5350.toInt(), 0xFFC62828.toInt())
+        else gradient(0xFF29B6F6.toInt(), 0xFF1565C0.toInt())
+    }
+
+    private fun refresh() {
+        list.removeAllViews()
+        CommandStore.all(this).forEachIndexed { i, c ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                background = shape(0xFF091427.toInt(), 12); setPadding(dp(14), dp(10), dp(6), dp(10)); layoutParams = lp(8)
+            }
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
+            col.addView(text("“${c.trigger}”", 15f, Color.WHITE, true))
+            col.addView(text("${c.action}${if (c.param.isNotEmpty()) "  ·  ${c.param}" else ""}", 12f, CYAN))
+            row.addView(col)
+            row.addView(text("✕", 18f, MUTED).apply {
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                setOnClickListener {
+                    val l = CommandStore.all(this@MainActivity); l.removeAt(i)
+                    CommandStore.save(this@MainActivity, l); refresh()
+                }
+            })
+            list.addView(row)
+        }
+    }
+}
