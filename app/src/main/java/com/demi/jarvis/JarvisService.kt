@@ -129,7 +129,7 @@ private object Rx {
     val mediaPrev = Regex("\\b(anterior|previous|precedente|precedent|prev)\\b")
     val nowPlaying = Regex("(que suena|que esta sonando|que cancion es|que cancion suena|que musica es|que tema es|what.?s playing|what is playing|what song|qual musica|que musica esta|quelle chanson|quelle musique|che canzone|cosa suona|che musica)")
     val look = Regex("(que es esto|que es eso|que es lo que veo|que ves|que estas viendo|mira esto|mira eso|what.?s (this|that)|what is (this|that)|what do you see|what am i looking at|look at this|describe esto|describe lo que ves|que e isso|que e isto|o que voce ve|qu est ce que c est|qu est ce que tu vois|che cos e questo|che cosa vedi|cosa vedi)")
-    val natOn = Regex("\\b(voz|voice|voix|voce)\\s+(natural|gemini|realista|real|humana|naturale|naturelle)\\b|\\b(natural|naturale|naturelle)\\s+(voice|voz|voix|voce)\\b")
+    val natOn = Regex("\\b(voz|voice|voix|voce)\\s+(natural|groq|realista|real|humana|naturale|naturelle)\\b|\\b(natural|naturale|naturelle)\\s+(voice|voz|voix|voce)\\b")
     val natOff = Regex("\\b(voz|voice|voix|voce)\\s+(del sistema|de sistema|system|clasica|classic|normal|robot|robotica|classique|di sistema)\\b|\\b(system|classic|normal)\\s+voice\\b")
 
     private fun cat(c: String) = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, c)
@@ -418,20 +418,20 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
             }
             Rx.search.containsMatchIn(cmd) -> search(cmd.replace(Rx.searchStrip, ""))
             else -> if (!viaConv || cmd.split(" ").size >= 3) { // en modo conversación se ignoran ruidos de 1-2 palabras
-                if (JarvisAiClient.backendUrl(this).isBlank()) search(cmd) else askGemini(cmd) // sin servidor Gemini: Wikipedia
+                if (JarvisAiClient.backendUrl(this).isBlank()) search(cmd) else askGroq(cmd) // sin servidor JARVIS Core: no hay búsqueda web
             }
         }
     }
 
-    /** Envía la consulta al cerebro Gemini: puede responder con texto y/o pedir acciones del teléfono. */
-    private fun askGemini(prompt: String, image: String? = null) {
+    /** Envía la consulta al cerebro Groq: puede responder con texto y/o pedir acciones del teléfono. */
+    private fun askGroq(prompt: String, image: String? = null) {
         overlay.showJarvis("Consultando JARVIS CORE…", 30000L)
         JarvisAiClient.ask(this, prompt, image) { r ->
             if (!alive) return@ask
             when {
                 r.actions.isNotEmpty() -> runAiActions(r.actions, r.reply)
                 !r.reply.isNullOrBlank() -> speakAnswer(r.reply)
-                else -> say(r.error ?: "No pude obtener una respuesta de Gemini.")
+                else -> say(r.error ?: "No pude obtener una respuesta de Groq.")
             }
         }
     }
@@ -444,7 +444,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         say(spoken, answer.take(700))
     }
 
-    // ---------- Acciones que pide Gemini (function calling) ----------
+    // ---------- Acciones que pide Groq (function calling) ----------
     private fun runAiActions(actions: List<AiAction>, reply: String?) {
         quiet = true
         infoSpoken = false
@@ -835,8 +835,8 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
             Contacts.find(this, name)
         }
         if (hit == null) {
-            // Puede ser una orden general ("escribe un poema que rime"): se la pasamos a Gemini
-            if (original.isNotBlank() && JarvisAiClient.backendUrl(this).isNotBlank()) return askGemini(original)
+            // Puede ser una orden general ("escribe un poema que rime"): se la pasamos a Groq
+            if (original.isNotBlank() && JarvisAiClient.backendUrl(this).isNotBlank()) return askGroq(original)
             return say(tr("nocontact", name))
         }
         if (whatsapp) sendWhatsApp(hit, body) else sendSms(hit, body)
@@ -1020,7 +1020,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
                 val b64 = encodeImage(path)
                 handler.post {
                     if (!alive) return@post
-                    if (b64 == null) say(tr("lookfail")) else askGemini(pendingLook, b64)
+                    if (b64 == null) say(tr("lookfail")) else askGroq(pendingLook, b64)
                 }
             }.start()
         }
@@ -1204,7 +1204,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         else speakSystem(t, speakIn)
     }
 
-    /** Dice un resultado (clima, batería, notas...) aunque haya una rutina o acciones de Gemini en curso. */
+    /** Dice un resultado (clima, batería, notas...) aunque haya una rutina o acciones de Groq en curso. */
     private fun sayInfo(t: String, shown: String = t) {
         infoSpoken = true
         say(t, shown, force = true)
@@ -1243,7 +1243,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         else { overlay.orb(if (awaiting) 1 else 0); startListening() }
     }
 
-    // ---------- Voz natural (Gemini TTS a través de tu servidor) ----------
+    // ---------- Voz local de Android ----------
     private fun stopNatural() {
         speakToken++
         naturalActive = false
