@@ -151,10 +151,10 @@ class MainActivity : Activity() {
         voiceCard.addView(text("Voz instalada", 13f, MUTED).apply { setPadding(0, dp(10), 0, 0) })
         val voiceSpin = Spinner(this).apply { layoutParams = lp(6) }
         voiceCard.addView(voiceSpin)
-        lateinit var voiceEngine: android.speech.tts.TextToSpeech
+        var voiceEngine: android.speech.tts.TextToSpeech? = null
         voiceEngine = android.speech.tts.TextToSpeech(this) { result ->
             if (result == android.speech.tts.TextToSpeech.SUCCESS) {
-                val installed = voiceEngine.voices?.sortedBy { it.name } ?: emptyList()
+                val installed = voiceEngine?.voices?.sortedBy { it.name } ?: emptyList()
                 val labels = listOf("Automática (perfil elegido)") + installed.map { "${it.name} · ${it.locale.displayName}" }
                 runOnUiThread {
                     voiceSpin.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
@@ -191,10 +191,10 @@ class MainActivity : Activity() {
         voiceCard.addView(speedSeek)
         voiceCard.addView(ghost("Probar voz") { 
             val sample = "Hola. Soy JARVIS, tu asistente personal."
-            voiceEngine.setPitch((voicePrefs.getInt("pitch", 100) / 100f).coerceIn(0.5f, 1.5f))
-            voiceEngine.setSpeechRate((voicePrefs.getInt("speed", 100) / 100f).coerceIn(0.5f, 1.5f))
-            voiceEngine.voices?.firstOrNull { it.name == voicePrefs.getString("voice_name", "") }?.let { voiceEngine.voice = it }
-            voiceEngine.speak(sample, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "voice_preview")
+            voiceEngine?.setPitch((voicePrefs.getInt("pitch", 100) / 100f).coerceIn(0.5f, 1.5f))
+            voiceEngine?.setSpeechRate((voicePrefs.getInt("speed", 100) / 100f).coerceIn(0.5f, 1.5f))
+            voiceEngine?.voices?.firstOrNull { it.name == voicePrefs.getString("voice_name", "") }?.let { voiceEngine?.voice = it }
+            voiceEngine?.speak(sample, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "voice_preview")
         })
         val wakeField = field("Otra palabra para llamarlo (ej: oye Jarvis, Viernes)").apply { setText(vPrefs.getString("wakeWord", "")) }
         voiceCard.addView(wakeField)
