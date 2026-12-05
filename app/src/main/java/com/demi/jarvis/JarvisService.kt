@@ -6,6 +6,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.hardware.camera2.CameraCharacteristics
+import android.location.Location
+import android.location.LocationManager
+import android.telephony.SmsManager
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.media.MediaRecorder
@@ -67,6 +70,16 @@ private object Rx {
     val manageVerb = Regex("\\b(agregar|agrega|agregame|anadir|anade|crear|crea|nueva|nuevo|modificar|modifica|editar|edita|cambiar|personalizar|personaliza|configurar|mejorar|mejora|ver|mostrar|muestra|muestrame|lista|listar|add|create|new|edit|customize|configure|improve|show|list|see|adicionar|criar|melhorar|ajouter|creer|modifier|personnaliser|ameliorer|montrer|afficher|aggiungere|creare|modificare|personalizzare|migliorare|mostra)\\b")
     val manageNoun = Regex("\\b(funcion|funciones|comando|comandos|function|functions|command|commands|funcao|funcoes|fonction|fonctions|funzione|funzioni|app|aplicacion|application|aplicativo|applicazione)\\b")
 
+    val cancel = Regex("\\b(cancela|cancelar|cancele|cancel|annule|annuler|annulla|detente|alto)\\b")
+    val reply = Regex("^(respondele|responder|responde|reply|responda|reponds|repondre|rispondi|rispondere)\\b")
+    val ignore = Regex("^(ignora|ignorar|ignore|ignorer|dismiss)\\b")
+    val conv = Regex("(modo|mode|modalita)\\s+(de\\s+)?(conversacion|conversation|conversa|conversazione)|hablemos|conversemos|let s talk")
+    val convOff = Regex("(termina|terminar|salir|sal|desactiva|desactivar|apaga|fin|stop|end|encerrar|terminer|fine|quit|exit).*(conversa|conversation|conversazione)|(conversa|conversation|conversazione).*\\boff\\b")
+    val drivingWord = Regex("\\b(conduccion|conducir|manejo|manejando|driving|drive|conducao|conduite|guida)\\b")
+    val modeWord = Regex("\\b(modo|mode|modalita)\\b")
+    val offWord = Regex("\\b(sal|salir|desactiva|desactivar|apaga|apagar|termina|terminar|fin|off|stop|quita|exit|desliga|desligar|desactive|quitte|disattiva|esci)\\b")
+    val emergency = Regex("\\b(emergencia|emergency|urgencia|urgence|emergenza|socorro|auxilio)\\b")
+
     private fun cat(c: String) = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, c)
     /** Apps "de sistema" que se piden por categoría o ajuste, sin importar la marca del teléfono. */
     val aliases: List<Pair<Regex, () -> Intent>> = listOf(
@@ -99,6 +112,11 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     private var awaiting = false      // dijo "Jarvis" solo, espera la orden
     private var alive = true
     private var shutdownAfter = false // se apaga cuando termine de despedirse
+    private var convUntil = 0L        // modo conversación activo hasta esta hora
+    private var emergencyPending = false
+    private var quiet = false         // durante una rutina no se habla cada paso
+    private var replyAction: Notification.Action? = null
+    private var replyFrom = ""
     private var forceListen = false   // escucha una sola orden aunque suene música (botón de la notificación)
     private var holdUntil = 0L        // no escuchar hasta esta hora (tras poner música)
     private var lastSpokeAt = 0L
@@ -117,7 +135,10 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     /** Frase traducida; el tratamiento (Demi, Dem, Señora...) se agrega al final. */
     private fun tr(key: String, vararg a: Any): String = S.t(lang, key, *a, n())
 
-    companion object { @Volatile var running = false }
+    companion object {
+        @Volatile var running = false
+        @Volatile var instance: JarvisService? = null
+    }
 
     override fun onBind(i: Intent?): IBinder? = null
 
@@ -129,6 +150,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     override fun onCreate() {
         super.onCreate()
         running = true
+        instance = this
         val ch = "jarvis"
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(ch, "Jarvis", NotificationManager.IMPORTANCE_LOW))
@@ -174,6 +196,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         alive = false
         running = false
+        instance = null
         muteBeep(false)
         handler.removeCallbacksAndMessages(null)
         recognizer?.destroy(); tts?.shutdown(); overlay.detach()
@@ -219,7 +242,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     private val listener = object : RecognitionListener {
         override fun onPartialResults(b: Bundle?) {
             val t = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: return
-            if (awaiting || wake.containsMatchIn(norm(t))) { overlay.showUser(t); overlay.orb(1) }
+            if (awaiting || emergencyPending || inConversation() || wake.containsMatchIn(norm(t))) { overlay.showUser(t); overlay.orb(1) }
         }
         override fun onResults(b: Bundle?) {
             b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { handle(it) }
@@ -242,23 +265,35 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     private fun handle(raw: String) {
         val text = norm(raw)
         val m = wake.find(text)
+        val viaConv = m == null && !awaiting && !emergencyPending && inConversation()
         val cmd = when {
             m != null -> text.substring(m.range.last + 1).trim(' ', ',', '.')
-            awaiting -> text
+            awaiting || emergencyPending || inConversation() -> text
             else -> return
         }
+        val rawCmd = if (m != null) raw.substring(minOf(m.range.last + 1, raw.length)).trim(' ', ',', '.') else raw.trim()
         awaiting = false
         overlay.showUser(raw)
         if (cmd.isEmpty()) { awaiting = true; say(tr("listen")); return }
-        run(cmd)
+        if (inConversation()) convUntil = System.currentTimeMillis() + 90_000
+        run(cmd, viaConv, rawCmd)
     }
 
-    private fun run(cmd: String) {
+    private fun inConversation() = System.currentTimeMillis() < convUntil
+
+    private fun run(cmd: String, viaConv: Boolean = false, rawCmd: String = cmd) {
         // 1) comandos personalizados (editables en la app)
         CommandStore.all(this).firstOrNull { cmd.contains(norm(it.trigger)) }?.let { exec(it, cmd); return }
         // 2) comandos básicos, en cualquier idioma
         val target = Langs.all.firstOrNull { Regex("\\b(${it.nameRx})\\b").containsMatchIn(cmd) }
         when {
+            emergencyPending && Rx.cancel.containsMatchIn(cmd) -> cancelEmergency()
+            replyAction != null && Rx.reply.containsMatchIn(cmd) -> sendReply(rawCmd.substringAfter(" ", ""))
+            replyAction != null && Rx.ignore.containsMatchIn(cmd) -> { replyAction = null; say(tr("done")) }
+            Rx.convOff.containsMatchIn(cmd) -> { convUntil = 0L; say(tr("convoff")) }
+            Rx.conv.containsMatchIn(cmd) -> startConversation()
+            Rx.drivingWord.containsMatchIn(cmd) && Rx.modeWord.containsMatchIn(cmd) -> setDriving(!Rx.offWord.containsMatchIn(cmd))
+            Rx.emergency.containsMatchIn(cmd) && cmd.split(" ").size <= 4 -> emergency()
             target != null && Rx.langVerb.containsMatchIn(cmd) -> setLanguage(target)
             Rx.recStop.containsMatchIn(cmd) -> stopScreenRecord()
             Rx.screenWord.containsMatchIn(cmd) && Rx.recVerb.containsMatchIn(cmd) -> startScreenRecord()
@@ -280,7 +315,9 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
                 if (song.isEmpty()) say(tr("songq")) else playSong(song)
             }
             Rx.search.containsMatchIn(cmd) -> search(cmd.replace(Rx.searchStrip, ""))
-            else -> askGemini(cmd) // preguntas generales -> cerebro Gemini
+            else -> if (!viaConv || cmd.split(" ").size >= 3) { // en modo conversación se ignoran ruidos de 1-2 palabras
+                if (JarvisAiClient.backendUrl(this).isBlank()) search(cmd) else askGemini(cmd) // sin servidor Gemini: Wikipedia
+            }
         }
     }
 
@@ -289,8 +326,13 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         overlay.showJarvis("Consultando JARVIS CORE…", 30000L)
         JarvisAiClient.ask(this, prompt) { answer, error ->
             if (alive) {
-                if (!answer.isNullOrBlank()) say(answer)
-                else say(error ?: "No pude obtener una respuesta de Gemini.")
+                if (!answer.isNullOrBlank()) {
+                    // En voz alta, solo lo esencial (corta en una oración completa); el texto entero queda en pantalla
+                    val head = answer.take(380)
+                    val cut = head.lastIndexOfAny(charArrayOf('.', '!', '?'))
+                    val spoken = if (answer.length > 380 && cut > 80) head.substring(0, cut + 1) else head
+                    say(spoken, answer.take(700))
+                } else say(error ?: "No pude obtener una respuesta de Gemini.")
             }
         }
     }
@@ -303,7 +345,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
             Action.BACK -> global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
             Action.VOICE_NOTE -> voiceNote(if (c.param.isNotEmpty() && c.param.all { it.isDigit() }) "${c.param} segundos" else cmd)
             Action.OPEN_URL -> { launch(Intent(Intent.ACTION_VIEW, Uri.parse(c.param))); say(tr("done")) }
-            Action.SPEAK -> say(c.param)
+            Action.SPEAK -> say(c.param, force = true)
             Action.PLAY_SONG -> playSong(c.param.ifEmpty { cmd })
             Action.RECORD_SCREEN -> startScreenRecord()
             Action.STOP_RECORD -> stopScreenRecord()
@@ -321,6 +363,12 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
             Action.SET_LANGUAGE -> Langs.all.firstOrNull { it.code == c.param.trim().lowercase() }?.let { setLanguage(it) }
             Action.SHUTDOWN -> shutdown()
             Action.SHOW_FUNCTIONS -> showFunctions()
+            Action.ROUTINE -> runRoutine(c.param)
+            Action.CONVERSATION_ON -> startConversation()
+            Action.CONVERSATION_OFF -> { convUntil = 0L; say(tr("convoff")) }
+            Action.DRIVING_ON -> setDriving(true)
+            Action.DRIVING_OFF -> setDriving(false)
+            Action.EMERGENCY -> emergency()
         }
     }
 
@@ -408,6 +456,135 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     private fun showFunctions() {
         say(tr("showfn"))
         launch(Intent(this, MainActivity::class.java).putExtra("goto", "functions"))
+    }
+
+    // ---------- Rutinas: varias acciones con una orden ----------
+    private fun parseStep(step: String): Cmd? {
+        val name = norm(step.substringBefore(":"))
+        val arg = if (step.contains(":")) step.substringAfter(":").trim() else ""
+        return when (name) {
+            "abrir", "app" -> Cmd("", Action.OPEN_APP, arg)
+            "captura" -> Cmd("", Action.SCREENSHOT)
+            "linterna" -> Cmd("", if (norm(arg) in listOf("off", "apagar", "apagada")) Action.FLASH_OFF else Action.FLASH_ON)
+            "volumen+" -> Cmd("", Action.VOLUME_UP)
+            "volumen-" -> Cmd("", Action.VOLUME_DOWN)
+            "silencio" -> Cmd("", Action.MUTE)
+            "hora" -> Cmd("", Action.TELL_TIME)
+            "cancion" -> Cmd("", Action.PLAY_SONG, arg)
+            "decir" -> Cmd("", Action.SPEAK, arg)
+            "web" -> Cmd("", Action.OPEN_URL, arg)
+            "alarma" -> Cmd("", Action.SET_ALARM, arg)
+            "inicio" -> Cmd("", Action.HOME)
+            "atras" -> Cmd("", Action.BACK)
+            "grabar" -> Cmd("", Action.RECORD_SCREEN)
+            "parar" -> Cmd("", Action.STOP_RECORD)
+            "traducir" -> Cmd("", Action.TRANSLATE_SCREEN, arg)
+            "idioma" -> Cmd("", Action.SET_LANGUAGE, arg)
+            "buscar" -> Cmd("", Action.SEARCH, arg)
+            "conduccion" -> Cmd("", if (norm(arg) == "off") Action.DRIVING_OFF else Action.DRIVING_ON)
+            else -> null
+        }
+    }
+
+    private fun runRoutine(param: String) {
+        val steps = param.split(";").map { it.trim() }.filter { it.isNotEmpty() }
+        if (steps.isEmpty()) return say(tr("routineempty"))
+        quiet = true
+        var t = 0L
+        for (st in steps) {
+            if (norm(st.substringBefore(":")) == "esperar") {
+                t += (st.substringAfter(":", "3").trim().toLongOrNull() ?: 3L) * 1000L
+                continue
+            }
+            val c = parseStep(st) ?: continue
+            handler.postDelayed({ exec(c, "") }, t)
+            t += 2500L
+        }
+        handler.postDelayed({ quiet = false; say(tr("done")) }, t + 500L)
+    }
+
+    // ---------- Modo conversación ----------
+    private fun startConversation() {
+        convUntil = System.currentTimeMillis() + 90_000
+        say(tr("convon"))
+    }
+
+    // ---------- Modo conducción ----------
+    fun drivingMode() = getSharedPreferences("jarvis", MODE_PRIVATE).getBoolean("driving", false)
+
+    private fun setDriving(on: Boolean) {
+        getSharedPreferences("jarvis", MODE_PRIVATE).edit().putBoolean("driving", on).apply()
+        if (!on) return say(tr("drvoff"))
+        val enabled = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: ""
+        if (!enabled.contains(packageName)) {
+            say(tr("drvnoaccess"))
+            handler.postDelayed({ launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }, 2500)
+        } else say(tr("drvon"))
+    }
+
+    /** Lo llama NotifService cuando llega un mensaje y el modo conducción está activo. */
+    fun onIncomingMessage(from: String, text: String, action: Notification.Action?) {
+        handler.post {
+            val mode = audio.mode
+            if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION) return@post
+            replyAction = action
+            replyFrom = from
+            val spoken = tr("msgfrom", from, text.take(200)) + if (action != null) " " + tr("msgreply") else ""
+            say(spoken, "$from: ${text.take(200)}")
+        }
+    }
+
+    private fun sendReply(msg: String) {
+        val a = replyAction
+        val ris = a?.remoteInputs
+        if (a == null || ris.isNullOrEmpty() || msg.isBlank()) return say(tr("noreply"))
+        val i = Intent()
+        val b = Bundle().apply { putCharSequence(ris[0].resultKey, msg) }
+        RemoteInput.addResultsToIntent(ris, i, b)
+        val ok = runCatching { a.actionIntent.send(this, 0, i) }.isSuccess
+        if (ok) { replyAction = null; say(tr("replysent", replyFrom)) } else say(tr("noreply"))
+    }
+
+    // ---------- Modo emergencia ----------
+    private fun emContacts() = (getSharedPreferences("jarvis", MODE_PRIVATE).getString("emContacts", "") ?: "")
+        .split(",", ";").map { it.replace(" ", "").trim() }.filter { it.isNotEmpty() }
+
+    private fun emergency() {
+        if (emContacts().isEmpty()) return say(tr("emnocontacts"))
+        if (checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) return say(tr("emnoperm"))
+        emergencyPending = true
+        say(tr("emstart"))
+        handler.postDelayed({ if (emergencyPending) sendEmergency() }, 11000)
+    }
+
+    private fun cancelEmergency() {
+        emergencyPending = false
+        say(tr("emcancel"))
+    }
+
+    private fun lastLocation(): Location? {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return null
+        val lm = getSystemService(LocationManager::class.java)
+        return runCatching {
+            listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+                .mapNotNull { lm.getLastKnownLocation(it) }.maxByOrNull { it.time }
+        }.getOrNull()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun smsManager(): SmsManager =
+        if (Build.VERSION.SDK_INT >= 31) getSystemService(SmsManager::class.java) else SmsManager.getDefault()
+
+    private fun sendEmergency() {
+        emergencyPending = false
+        val loc = lastLocation()
+        val link = if (loc != null) "https://maps.google.com/?q=${loc.latitude},${loc.longitude}" else ""
+        val text = S.t(lang, "emsms", link).trim()
+        val sms = smsManager()
+        emContacts().forEach { n -> runCatching { sms.sendMultipartTextMessage(n, null, sms.divideMessage(text), null, null) } }
+        say(tr("emsent"))
+        val num = getSharedPreferences("jarvis", MODE_PRIVATE).getString("emNumber", "911").orEmpty().ifBlank { "911" }
+        launch(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$num")))
     }
 
     private fun setLanguage(l: Lang) {
@@ -564,9 +741,9 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     }
 
     /** t = lo que dice en voz alta; shown = lo que muestra en el cuadro; speakIn = idioma de la voz. */
-    private fun say(t: String, shown: String = t, speakIn: Lang = lang) {
+    private fun say(t: String, shown: String = t, speakIn: Lang = lang, force: Boolean = false) {
         overlay.showJarvis(shown, if (shown.length > 120) 25000L else 10000L)
-        if (!ttsReady) return
+        if (!ttsReady || (quiet && !force)) return
         overlay.orb(2)
         speaking = true; recognizer?.cancel()
         tts?.language = Langs.locale(speakIn)

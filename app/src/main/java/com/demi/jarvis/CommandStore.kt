@@ -31,6 +31,12 @@ enum class Action(val label: String, val hint: String, val example: String) {
     SET_LANGUAGE("Cambiar el idioma de Jarvis", "es, en, pt, fr o it", "Jarvis, speak English"),
     SHUTDOWN("Apagar a Jarvis", "", "Jarvis, apágate"),
     SHOW_FUNCTIONS("Mostrar esta lista de funciones", "", "Jarvis, quiero agregar funciones"),
+    ROUTINE("Rutina: varias acciones con una sola orden", "Pasos separados por ; ej: abrir:youtube; linterna; volumen+", "Jarvis, buenos días"),
+    CONVERSATION_ON("Modo conversación: hablar sin decir Jarvis", "", "Jarvis, modo conversación"),
+    CONVERSATION_OFF("Terminar el modo conversación", "", "Jarvis, terminar conversación"),
+    DRIVING_ON("Modo conducción: leer mensajes y responder por voz", "", "Jarvis, modo conducción"),
+    DRIVING_OFF("Desactivar el modo conducción", "", "Jarvis, salir del modo conducción"),
+    EMERGENCY("Emergencia: avisar a tus contactos", "", "Jarvis, emergencia"),
 }
 data class Cmd(val trigger: String, val action: Action, val param: String = "")
 

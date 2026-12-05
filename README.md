@@ -49,3 +49,13 @@ GitHub Actions runs the same debug build on pushes and pull requests to `main` o
 ### Gemini API choice
 
 This first release uses the supported `generateContent` REST endpoint with the stable `gemini-3.8-flash` model, while keeping conversation turns in the app's local SQLite database. Google's current documentation recommends the Interactions API for new agentic workflows; we will migrate the orchestration layer when we add tool/function calling so that Android actions can be requested and verified as structured tool calls. The current chat endpoint is intentionally text-only and does not execute device actions.
+
+## Versión 3.0: modos nuevos
+
+Todos funcionan por voz y se pueden disparar también desde **Funciones disponibles** en la app.
+
+- **Rutinas:** una orden ejecuta varios pasos (`abrir:youtube; linterna; volumen+; esperar:5`).
+- **Modo conversación:** habla sin decir "Jarvis" (se apaga solo tras 90 s sin hablar). Con servidor Gemini configurado, conversa libremente; en este modo se ignoran frases de 1–2 palabras.
+- **Modo conducción:** lee en voz alta los mensajes que llegan y permite responder por voz (requiere acceso a notificaciones).
+- **Emergencia:** a los 10 s manda un SMS con la ubicación a los contactos guardados y abre el marcador; se cancela diciendo "cancela". No reemplaza el SOS del teléfono.
+- Preguntas generales: si hay servidor Gemini configurado se usa JARVIS CORE; si no, se busca en Wikipedia como antes. En voz alta solo se lee lo esencial; el texto completo queda en pantalla.

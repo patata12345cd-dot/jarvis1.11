@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 
 const app = express();
+app.set('trust proxy', 1); // detrás de Render/Railway: el límite por IP usa la IP real del cliente
 const port = Number(process.env.PORT || 8080);
 const apiKey = process.env.GEMINI_API_KEY;
 const accessToken = process.env.JARVIS_ACCESS_TOKEN || '';
@@ -52,7 +53,7 @@ app.post('/chat', async (req, res) => {
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({
           systemInstruction: {
-            parts: [{ text: 'Sos JARVIS, un asistente personal para Android. Respondé en el idioma del usuario, normalmente español rioplatense. Sé claro, útil y honesto. No afirmes haber ejecutado acciones del teléfono: la app debe ejecutarlas mediante herramientas locales y confirmar el resultado. No inventes acceso a sensores, archivos ni aplicaciones.' }]
+            parts: [{ text: 'Sos JARVIS, un asistente personal para Android. Respondé en el idioma del usuario, normalmente español rioplatense. Sé claro, útil y honesto. No afirmes haber ejecutado acciones del teléfono: la app debe ejecutarlas mediante herramientas locales y confirmar el resultado. No inventes acceso a sensores, archivos ni aplicaciones. Tus respuestas se leen en voz alta: sé breve (1 a 3 oraciones) salvo que pidan detalle.' }]
           },
           contents,
           generationConfig: { temperature: 0.7, maxOutputTokens: 900 }

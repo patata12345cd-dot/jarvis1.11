@@ -134,6 +134,22 @@ class MainActivity : Activity() {
         })
         root.addView(musicCard)
 
+        // Configuración inicial
+        val setup = card("Configuración inicial", "Hacelo una sola vez, en orden")
+        setup.addView(ghost("1   Micrófono, notificaciones y llamadas") {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.ANSWER_PHONE_CALLS), 1)
+        })
+        setup.addView(ghost("2   Mostrar cuadros sobre otras apps") {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        })
+        setup.addView(ghost("3   Accesibilidad (capturas, inicio, atrás)") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        })
+        setup.addView(ghost("4   No molestar (silencia el pitido)") {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        })
+        root.addView(setup)
+
         // JARVIS CORE: configuración del backend seguro de Gemini
         val aiCard = card("JARVIS CORE · Gemini", "La clave de Gemini vive en tu servidor, nunca dentro del APK. Pegá la URL HTTPS de tu backend.")
         val aiPrefs = getSharedPreferences("jarvis_ai", MODE_PRIVATE)
@@ -172,21 +188,32 @@ class MainActivity : Activity() {
         })
         root.addView(aiCard)
 
-        // Configuración inicial
-        val setup = card("Configuración inicial", "Hacelo una sola vez, en orden")
-        setup.addView(ghost("1   Micrófono, notificaciones y llamadas") {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.ANSWER_PHONE_CALLS), 1)
+        // Modo conducción
+        val drive = card("Modo conducción", "Lee en voz alta los mensajes que te llegan y te deja responder por voz. También: \"Jarvis, modo conducción\".")
+        drive.addView(Switch(this).apply {
+            text = "Leer mensajes en voz alta"; setTextColor(Color.WHITE); textSize = 14f
+            isChecked = prefs.getBoolean("driving", false); layoutParams = lp(12)
+            setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("driving", on).apply() }
         })
-        setup.addView(ghost("2   Mostrar cuadros sobre otras apps") {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        drive.addView(ghost("Dar acceso a las notificaciones") {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
-        setup.addView(ghost("3   Accesibilidad (capturas, inicio, atrás)") {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        root.addView(drive)
+
+        // Emergencia
+        val em = card("Emergencia", "Decí \"Jarvis, emergencia\": a los 10 segundos avisa por SMS con tu ubicación a estos contactos y abre el teléfono para llamar. Podés cancelar diciendo \"cancela\". No reemplaza el SOS de tu teléfono.")
+        val emContacts = field("Contactos: números separados por coma").apply { setText(prefs.getString("emContacts", "")) }
+        val emNumber = field("Número a marcar (ej: 911)").apply { setText(prefs.getString("emNumber", "911")) }
+        em.addView(emContacts); em.addView(emNumber)
+        em.addView(ghost("Guardar contactos") {
+            prefs.edit().putString("emContacts", emContacts.text.toString().trim())
+                .putString("emNumber", emNumber.text.toString().trim().ifEmpty { "911" }).apply()
+            Toast.makeText(this, "Guardado", Toast.LENGTH_SHORT).show()
         })
-        setup.addView(ghost("4   No molestar (silencia el pitido)") {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        em.addView(ghost("Permisos: mensajes (SMS) y ubicación") {
+            requestPermissions(arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 2)
         })
-        root.addView(setup)
+        root.addView(em)
 
         // Funciones disponibles
         fnCard = card("Funciones disponibles", "Tocá una función para crearle tu propia frase. Decí \"Jarvis, quiero agregar funciones\" para volver acá.")
@@ -209,14 +236,18 @@ class MainActivity : Activity() {
             background = shape(0xFF091427.toInt(), 12, LINE); setPadding(dp(8), dp(6), dp(8), dp(6)); layoutParams = lp(10)
         }
         param = field("Parámetro (opcional)")
+        val stepHelp = text("Pasos disponibles (separados por ;): abrir:app · captura · linterna o linterna:off · volumen+ · volumen- · silencio · hora · cancion:nombre · decir:texto · web:dirección · alarma:7:30 · inicio · atras · grabar · parar · traducir · idioma:en · buscar:tema · conduccion · esperar:5", 12f, MUTED).apply {
+            setPadding(0, dp(8), 0, 0); visibility = View.GONE
+        }
         spin.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
                 val a = Action.values()[pos]
                 param.hint = if (a.hint.isEmpty()) "Esta función no necesita parámetro" else a.hint
+                stepHelp.visibility = if (a == Action.ROUTINE) View.VISIBLE else View.GONE
             }
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
-        addCard.addView(trig); addCard.addView(spin); addCard.addView(param)
+        addCard.addView(trig); addCard.addView(spin); addCard.addView(param); addCard.addView(stepHelp)
         addCard.addView(Button(this).apply {
             text = "Agregar"; isAllCaps = false; stateListAnimator = null; setTextColor(Color.WHITE); textSize = 15f
             background = gradient(0xFF29B6F6.toInt(), 0xFF1565C0.toInt()); layoutParams = lp(14)
