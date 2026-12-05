@@ -172,7 +172,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     private var forceListen = false   // escucha una sola orden aunque suene música (botón de la notificación)
     private var holdUntil = 0L        // no escuchar hasta esta hora (tras poner música)
     private var lastSpokeAt = 0L
-    private var infoSpoken = false    // una acción de Gemini ya dijo su resultado en voz alta
+    private var infoSpoken = false    // una acción de Groq ya dijo su resultado en voz alta
     private var pendingLook = ""      // pregunta que acompaña a la foto de la cámara
     @Volatile private var naturalActive = false
     @Volatile private var speakToken = 0
@@ -1184,9 +1184,17 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
 
     /** Busca en Wikipedia en el idioma activo. Si no hay resultado, abre el navegador con la búsqueda. */
     private fun search(raw: String) {
-        val code = lang.code
-        val q = raw.replace(Rx.question, "").trim()
+        val q = raw.replace(Rx.question, "").trim().ifBlank { raw }
         say(tr("searching"))
+        JarvisAiClient.search(this, q) { answer, error ->
+            if (!alive) return@search
+            if (!answer.isNullOrBlank()) say(answer.take(900))
+            else {
+                say(error ?: "No pude obtener resultados de SearXNG.")
+            }
+        }
+        /* Búsqueda web centralizada en JARVIS Core + SearXNG. */
+        return
         Thread {
             val answer = runCatching {
                 val url = "https://$code.wikipedia.org/w/api.php?action=query&format=json&prop=extracts&exintro=1&explaintext=1" +
@@ -1226,7 +1234,22 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun speakSystem(t: String, speakIn: Lang) {
+        val prefs = getSharedPreferences("jarvis_voice", MODE_PRIVATE)
+        val pitch = prefs.getInt("pitch", 100).coerceIn(50, 150) / 100f
+        val speed = prefs.getInt("speed", 100).coerceIn(50, 150) / 100f
         tts?.language = Langs.locale(speakIn)
+        tts?.setPitch(pitch)
+        tts?.setSpeechRate(speed)
+        val voiceName = prefs.getString("voice_name", "").orEmpty()
+        if (voiceName.isNotBlank()) {
+            tts?.voices?.firstOrNull { it.name == voiceName }?.let { runCatching { tts?.voice = it } }
+        } else {
+            when (prefs.getString("profile", "natural")) {
+                "robotic" -> tts?.setPitch(0.78f)
+                "male" -> tts?.setPitch(0.88f)
+                "female" -> tts?.setPitch(1.18f)
+            }
+        }
         tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "u")
     }
 
