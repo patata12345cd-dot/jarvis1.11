@@ -31,6 +31,9 @@ class MainActivity : Activity() {
         root.addView(btn("3. Activar accesibilidad (capturas, inicio, atrás)") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
+        root.addView(btn("4. Permiso No molestar (silencia el pitido)") {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        })
         root.addView(btn("▶ Iniciar Jarvis") { startForegroundService(Intent(this, JarvisService::class.java)) })
         root.addView(btn("■ Detener Jarvis") { stopService(Intent(this, JarvisService::class.java)) })
 
