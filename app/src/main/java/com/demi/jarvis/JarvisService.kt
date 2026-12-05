@@ -3,6 +3,8 @@ package com.demi.jarvis
 import android.app.*
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
+import android.media.AudioManager
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.*
@@ -30,6 +32,12 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     private var awaiting = false      // dijo "Jarvis" solo, espera la orden
     private var alive = true
     private val wake = Regex("\\b(jarvis|yarvis|jarbis|garvis|harvis|jarves|yarvi)\\b")
+    private lateinit var audio: AudioManager
+    private val beepStreams = intArrayOf(AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_SYSTEM)
+    private fun muteBeep(on: Boolean) {
+        val d = if (on) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE
+        beepStreams.forEach { runCatching { audio.adjustStreamVolume(it, d, 0) } }
+    }
     private val names = listOf("Demi", "Dem", "Señora")
     private fun n() = names.random()
 
@@ -47,6 +55,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         if (Build.VERSION.SDK_INT >= 29) startForeground(1, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         else startForeground(1, notif)
 
+        audio = getSystemService(AudioManager::class.java)
         overlay = Overlay(this)
         if (Settings.canDrawOverlays(this)) overlay.attach()
         tts = TextToSpeech(this, this)
@@ -68,14 +77,41 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         alive = false
+        muteBeep(false)
+        unmuteNow()
         handler.removeCallbacksAndMessages(null)
         recognizer?.destroy(); tts?.shutdown(); overlay.detach()
         super.onDestroy()
     }
 
+    // ---------- Silenciar el "beep" del reconocedor ----------
+    private val audio by lazy { getSystemService(AudioManager::class.java) }
+    private var mutedStreams = listOf<Int>()
+    private val unmute = Runnable { unmuteNow() }
+
+    private fun quiet(ms: Long = 900) {
+        handler.removeCallbacks(unmute)
+        if (mutedStreams.isEmpty()) {
+            // No silenciamos la música si estás escuchando algo
+            val list = mutableListOf(AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_SYSTEM)
+            if (!audio.isMusicActive) list.add(AudioManager.STREAM_MUSIC)
+            list.forEach { runCatching { audio.adjustStreamVolume(it, AudioManager.ADJUST_MUTE, 0) } }
+            mutedStreams = list
+        }
+        handler.postDelayed(unmute, ms)
+    }
+
+    private fun unmuteNow() {
+        handler.removeCallbacks(unmute)
+        mutedStreams.forEach { runCatching { audio.adjustStreamVolume(it, AudioManager.ADJUST_UNMUTE, 0) } }
+        mutedStreams = listOf()
+    }
+
     // ---------- Escucha continua ----------
     private fun startListening() {
         if (!alive || speaking || recording) return
+        quiet()
+        muteBeep(true)
         recognizer?.destroy()
         recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { r ->
             r.setRecognitionListener(listener)
@@ -103,7 +139,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         override fun onBeginningOfSpeech() {}
         override fun onRmsChanged(v: Float) {}
         override fun onBufferReceived(b: ByteArray?) {}
-        override fun onEndOfSpeech() {}
+        override fun onEndOfSpeech() { quiet() }
         override fun onEvent(t: Int, p: Bundle?) {}
     }
 
@@ -259,7 +295,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     private fun say(t: String) {
         overlay.showJarvis(t)
         if (!ttsReady) return
-        speaking = true; recognizer?.cancel()
+        unmuteNow(); speaking = true; recognizer?.cancel()
         tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "u")
     }
 }
