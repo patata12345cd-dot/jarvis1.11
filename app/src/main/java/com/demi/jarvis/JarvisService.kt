@@ -1,7 +1,9 @@
 package com.demi.jarvis
 
+import android.Manifest
 import android.app.*
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.media.MediaRecorder
@@ -13,6 +15,7 @@ import android.provider.Settings
 import android.speech.*
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.telecom.TelecomManager
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -89,6 +92,15 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     // ---------- Escucha continua ----------
     private fun startListening() {
         if (!alive || speaking || recording) return
+        val mode = audio.mode
+        if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION) {
+            // En llamada el micrófono es de la llamada: pausamos y revisamos cada 2,5 s
+            recognizer?.cancel()
+            overlay.orb(0)
+            handler.removeCallbacks(retry)
+            handler.postDelayed(retry, 2500)
+            return
+        }
         muteBeep(true)
         recognizer?.destroy()
         recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { r ->
@@ -101,6 +113,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
             })
         }
     }
+    private val retry = Runnable { startListening() }
     private fun restart(ms: Long = 300) = handler.postDelayed({ startListening() }, ms)
 
     private val listener = object : RecognitionListener {
@@ -141,6 +154,8 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         CommandStore.all(this).firstOrNull { cmd.contains(norm(it.trigger)) }?.let { exec(it, cmd); return }
         // 2) comandos básicos
         when {
+            Regex("\\b(atende|atiende|atender|contesta|contestar)\\b").containsMatchIn(cmd) -> answerCall()
+            Regex("\\b(rechaza|rechazar|colga|colgar|cuelga)\\b").containsMatchIn(cmd) -> endCall()
             Regex("^(abre|abrir|abri)\\b").containsMatchIn(cmd) -> openApp(cmd.replace(Regex("^(abre|abrir|abri)\\s+(la |el |las |los )?(app |aplicacion )?"), ""))
             "alarma" in cmd -> setAlarm(cmd)
             Regex("^(pon|ponme|poneme|pone|reproduce|reproduci|toca|escuchar)\\b").containsMatchIn(cmd) -> {
@@ -191,6 +206,24 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
         val i = app?.let { pm.getLaunchIntentForPackage(it.activityInfo.packageName) }
         if (i != null) { launch(i); say("Abriendo ${app.loadLabel(pm)}, ${n()}.") }
         else say("No encontré la aplicación $q, ${n()}.")
+    }
+
+    private fun hasCallPermission() =
+        checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED
+
+    /** Atiende una llamada que está sonando. */
+    private fun answerCall() {
+        if (!hasCallPermission()) return say("Falta el permiso de llamadas, ${n()}. Activalo desde la app.")
+        say("Atendiendo, ${n()}.")
+        handler.postDelayed({ runCatching { getSystemService(TelecomManager::class.java).acceptRingingCall() } }, 1200)
+    }
+
+    /** Rechaza la llamada que suena (o corta la actual, si el micrófono llegara a escuchar). */
+    private fun endCall() {
+        if (!hasCallPermission()) return say("Falta el permiso de llamadas, ${n()}. Activalo desde la app.")
+        if (Build.VERSION.SDK_INT < 28) return say("Tu Android no permite cortar llamadas por voz, ${n()}.")
+        val ok = runCatching { getSystemService(TelecomManager::class.java).endCall() }.getOrDefault(false)
+        say(if (ok) "Listo, ${n()}." else "No hay ninguna llamada para cortar, ${n()}.")
     }
 
     /** Reproduce una canción concreta en YouTube Music (o abre su búsqueda si la app no responde). */

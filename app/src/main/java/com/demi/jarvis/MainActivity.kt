@@ -100,8 +100,8 @@ class MainActivity : Activity() {
 
         // Configuración inicial
         val setup = card("Configuración inicial", "Hacelo una sola vez, en orden")
-        setup.addView(ghost("1   Micrófono y notificaciones") {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS), 1)
+        setup.addView(ghost("1   Micrófono, notificaciones y llamadas") {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.ANSWER_PHONE_CALLS), 1)
         })
         setup.addView(ghost("2   Mostrar cuadros sobre otras apps") {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
