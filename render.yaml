@@ -11,8 +11,8 @@ services:
       - key: JARVIS_ACCESS_TOKEN
         sync: false
       - key: GROQ_MODEL
-        value: llama-3.3-70b-versatile
+        value: openai/gpt-oss-120b
       - key: GROQ_VISION_MODEL
-        value: meta-llama/llama-4-scout-17b-16e-instruct
+        value: qwen/qwen3.6-27b
       - key: SEARXNG_URL
         sync: false

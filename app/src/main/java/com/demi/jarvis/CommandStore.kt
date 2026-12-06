@@ -51,7 +51,7 @@ enum class Action(val label: String, val hint: String, val example: String) {
     MUSIC_PREV("Canción anterior", "", "Jarvis, canción anterior"),
     NOW_PLAYING("Decir qué canción suena", "", "Jarvis, ¿qué suena?"),
     LOOK("Mirar con la cámara y responder", "Pregunta (opcional)", "Jarvis, ¿qué es esto?"),
-    NATURAL_ON("Activar la voz natural (Gemini)", "", "Jarvis, voz natural"),
+    NATURAL_ON("Activar la voz natural", "", "Jarvis, voz natural"),
     NATURAL_OFF("Volver a la voz del sistema", "", "Jarvis, voz del sistema"),
 }
 data class Cmd(val trigger: String, val action: Action, val param: String = "")

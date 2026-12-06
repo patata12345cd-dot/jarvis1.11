@@ -21,8 +21,8 @@ Configurá estas variables en Render → tu servicio → Environment:
 |---|---|
 | `GROQ_API_KEY` | Tu clave privada de Groq |
 | `JARVIS_ACCESS_TOKEN` | Un secreto largo y aleatorio, compartido con la app |
-| `GROQ_MODEL` | `llama-3.3-70b-versatile` |
-| `GROQ_VISION_MODEL` | `meta-llama/llama-4-scout-17b-16e-instruct` |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` |
+| `GROQ_VISION_MODEL` | `qwen/qwen3.6-27b` |
 | `SEARXNG_URL` | URL HTTPS de una instancia SearXNG accesible desde Render |
 
 No agregues las claves al repositorio ni a la aplicación Android. La instancia SearXNG debe tener habilitada la salida JSON de su API (`format=json`). Si no configurás `SEARXNG_URL`, el chat y las acciones de Groq pueden funcionar, pero las búsquedas devolverán un aviso de configuración pendiente.
@@ -65,3 +65,11 @@ El APK se genera en `app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions 
 ## Límites de voz
 
 Groq es el cerebro y no ofrece por sí solo clonación de voz ni síntesis de audio. En esta versión se usa el TTS local de Android, con voces instaladas por el usuario. La clonación de voz queda desacoplada para integrar más adelante un proveedor específico o un motor local con consentimiento explícito.
+
+## Importante: modelos de Groq y seguridad (4.1.1)
+
+- Groq dio de baja `llama-3.3-70b-versatile` (16/08/2026) y `meta-llama/llama-4-scout-17b-16e-instruct` (17/07/2026). Los valores por defecto ahora son `openai/gpt-oss-120b` (texto y herramientas) y `qwen/qwen3.6-27b` (cámara). **Actualizá `GROQ_MODEL` y `GROQ_VISION_MODEL` en el panel de Render**: las variables que ya estén cargadas tienen prioridad sobre el código.
+- `JARVIS_ACCESS_TOKEN` ahora es **obligatorio**: sin token el servidor responde 503 (solo `ALLOW_NO_TOKEN=true` lo deja abierto, para pruebas locales). La dirección del servidor está dentro del APK, así que no debe quedar abierto.
+- Si una consulta usó búsqueda web, el servidor no devuelve llamadas, mensajes ni capturas: una página maliciosa podría intentar darle órdenes al modelo.
+- Si Groq falla al armar una llamada a herramienta (HTTP 400), se reintenta sin herramientas.
+- `/health` muestra el modelo y si el token está configurado.
