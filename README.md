@@ -1,88 +1,75 @@
-# JARVIS ULTRA — Android + Gemini
+# JARVIS ULTRA 4.1 — Android + Groq + SearXNG
 
-This repository contains the Android app and a small Node.js backend. The backend keeps the Gemini API key off the Android device and out of GitHub.
+JARVIS ULTRA conserva la aplicación Android, escucha continua, comandos locales, HUD, memoria SQLite y acciones del teléfono. La versión 4.1 sustituye Gemini por Groq y centraliza las búsquedas web en SearXNG.
 
-## Android app
+## Arquitectura
 
-- Android application module: `app/`
-- Namespace/application ID: `com.demi.jarvis`
-- Minimum Android version: API 26
+- **Groq**: cerebro conversacional y selección de herramientas (tool calling).
+- **SearXNG**: búsquedas web desde `POST /search` y como herramienta de Groq para consultas actuales.
+- **Visión**: el modelo visual de Groq analiza la foto enviada desde la cámara. SearXNG no analiza imágenes.
+- **Voz**: motor Text-to-Speech instalado en Android. Permite seleccionar una voz instalada, perfil masculino/femenino/robótico/natural, tono y velocidad. No depende de Groq ni necesita internet si la voz está descargada.
+- **Memoria**: historial conversacional local en SQLite; se envían los últimos 12 mensajes al backend.
+- **Seguridad**: las claves de Groq y la URL de SearXNG se guardan en variables de entorno del servidor, nunca en el APK.
+
+## Desplegar JARVIS Core en Render
+
+El servicio está configurado con `rootDir: server`.
+
+Configurá estas variables en Render → tu servicio → Environment:
+
+| Variable | Valor |
+|---|---|
+| `GROQ_API_KEY` | Tu clave privada de Groq |
+| `JARVIS_ACCESS_TOKEN` | Un secreto largo y aleatorio, compartido con la app |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` |
+| `GROQ_VISION_MODEL` | `qwen/qwen3.6-27b` |
+| `SEARXNG_URL` | URL HTTPS de una instancia SearXNG accesible desde Render |
+
+No agregues las claves al repositorio ni a la aplicación Android. La instancia SearXNG debe tener habilitada la salida JSON de su API (`format=json`). Si no configurás `SEARXNG_URL`, el chat y las acciones de Groq pueden funcionar, pero las búsquedas devolverán un aviso de configuración pendiente.
+
+Después del deploy, comprobá:
+
+- `https://TU-SERVICIO/health` → estado del backend, cerebro y buscador.
+- En la app, abrí **JARVIS CORE · Groq + SearXNG**, pegá la URL HTTPS del servicio y el mismo `JARVIS_ACCESS_TOKEN`.
+
+## Aplicación Android
+
+- ID: `com.demi.jarvis`
+- Min SDK: 26
 - Compile SDK: 34
-- Java/Kotlin target: 17
-- Existing voice, overlay, accessibility and command features are retained.
-- General conversational questions are sent to the configured JARVIS Core backend; explicit web-search commands continue to use the existing search feature.
-- Conversation history is stored in a private SQLite database on the device. Use **JARVIS CORE → Borrar memoria conversacional** to erase it.
+- Java/Kotlin: 17
 
-## Deploy the Gemini backend
+La app conserva los comandos del teléfono y envía las consultas generales al backend. Las búsquedas explícitas se envían a SearXNG. La cámara se analiza mediante el modelo visual de Groq.
 
-Requirements: Node.js 20+ and a Gemini API key from [Google AI Studio](https://aistudio.google.com/app/apikey).
+En **Voz y nombre** podés seleccionar una voz instalada, perfil, tono y velocidad, y escuchar una prueba. Las voces disponibles dependen de los motores TTS instalados en el dispositivo.
 
-1. Deploy the `server/` directory to a Node hosting provider (Render, Railway, Fly.io, or your own HTTPS server).
-2. Set these environment variables in the hosting provider's secret/environment settings:
-   - `GEMINI_API_KEY`: your real Gemini API key.
-   - `JARVIS_ACCESS_TOKEN`: a long random secret (recommended).
-   - `GEMINI_MODEL`: optional; defaults to `gemini-3.8-flash`.
-3. Set the start command to `npm start` and the root directory to `server`.
-4. Confirm `https://YOUR-HOST/health` returns `{"status":"ok","service":"jarvis-core"}`.
-5. In the Android app, open **JARVIS CORE · Gemini**, enter the HTTPS backend URL and the same access token, then save.
+## Compilar
 
-Never put the Gemini key in `app/`, `BuildConfig`, `gradle.properties`, GitHub source files, or the APK. The app's optional bearer token is a basic access gate, not a substitute for stronger per-user authentication; use rate limits and monitor provider usage. The backend applies a basic per-IP rate limit.
-
-## Build locally
-
-Install JDK 17 and Gradle 8.7, then run:
+Con JDK 17 y Gradle instalado:
 
 ```bash
 gradle --no-daemon :app:assembleDebug
 ```
 
-The resulting APK is `app/build/outputs/apk/debug/app-debug.apk`.
+El APK se genera en `app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions también compila el proyecto y publica el APK como artifact.
 
-GitHub Actions runs the same debug build on pushes and pull requests to `main` or `master`, and uploads the APK as a workflow artifact.
+## Seguridad y privacidad
 
-## Notes
+- Nunca guardes `GROQ_API_KEY` en archivos Android, Gradle, GitHub ni dentro del APK.
+- Usá un `JARVIS_ACCESS_TOKEN` largo y privado.
+- La memoria SQLite está en el almacenamiento privado de la app y puede borrarse desde JARVIS CORE.
+- La foto de cámara se transmite al backend para su análisis y no se incorpora como imagen a la memoria local.
+- Las acciones de Android las ejecuta la propia app; el servidor solo devuelve instrucciones estructuradas.
+- La disponibilidad de Groq, sus modelos y sus límites depende de tu cuenta y del modelo habilitado.
 
-- Android speech recognition availability and continuous listening behavior depend on the device's recognition service, OS version, microphone permission, and foreground-service rules.
-- Gemini can now request phone actions through function calling (see 4.0 below); the app executes them locally and the server never touches the device.
-- The conversation database is app-private local storage. The last 12 messages are sent to the configured backend as context for each request.
+## Límites de voz
 
-### Gemini API choice
+Groq es el cerebro y no ofrece por sí solo clonación de voz ni síntesis de audio. En esta versión se usa el TTS local de Android, con voces instaladas por el usuario. La clonación de voz queda desacoplada para integrar más adelante un proveedor específico o un motor local con consentimiento explícito.
 
-This first release uses the supported `generateContent` REST endpoint with the stable `gemini-3.8-flash` model, while keeping conversation turns in the app's local SQLite database. Google's current documentation recommends the Interactions API for new agentic workflows; we will migrate the orchestration layer when we add tool/function calling so that Android actions can be requested and verified as structured tool calls. The `/chat` endpoint returns `{ reply, actions }`; the Android app is the only thing that executes actions.
+## Importante: modelos de Groq y seguridad (4.1.1)
 
-## Versión 3.0: modos nuevos
-
-Todos funcionan por voz y se pueden disparar también desde **Funciones disponibles** en la app.
-
-- **Rutinas:** una orden ejecuta varios pasos (`abrir:youtube; linterna; volumen+; esperar:5`).
-- **Modo conversación:** habla sin decir "Jarvis" (se apaga solo tras 90 s sin hablar). Con servidor Gemini configurado, conversa libremente; en este modo se ignoran frases de 1–2 palabras.
-- **Modo conducción:** lee en voz alta los mensajes que llegan y permite responder por voz (requiere acceso a notificaciones).
-- **Emergencia:** a los 10 s manda un SMS con la ubicación a los contactos guardados y abre el marcador; se cancela diciendo "cancela". No reemplaza el SOS del teléfono.
-- Preguntas generales: si hay servidor Gemini configurado se usa JARVIS CORE; si no, se busca en Wikipedia como antes. En voz alta solo se lee lo esencial; el texto completo queda en pantalla.
-
-## Versión 4.0: novedades
-
-Todo funciona por voz (sin servidor, con las frases de abajo) y, si configuraste JARVIS CORE, también hablando libremente: Gemini decide qué herramientas usar.
-
-- **Gemini con acciones (function calling):** "ponme una alarma a las 7 y abrí el mapa". El servidor devuelve `actions`; la app las ejecuta en el teléfono.
-- **Llamadas y mensajes:** "llama a mamá", "mándale un SMS a Juan que llego tarde", "mándale un WhatsApp a Ana que ya salí". El SMS sale directo; el WhatsApp se abre con el mensaje y la app intenta tocar *Enviar* con el servicio de accesibilidad (si no puede, te avisa que toques enviar).
-- **Recordatorios:** "recuérdame en 2 horas sacar la ropa", "recuérdame mañana a las 8 llamar al médico". Avisan con notificación y voz, y sobreviven a reiniciar el teléfono.
-- **Notas:** "anota que compré leche", "lee mis notas", "borra mis notas" (también se ven en la app).
-- **Clima, batería y espacio:** "¿va a llover?", "clima en Madrid", "¿cuánta batería me queda?", "¿cuánto espacio libre tengo?". El clima usa Open-Meteo (gratis, sin clave).
-- **Música:** "pausa", "siguiente", "canción anterior", "¿qué suena?". La notificación de Jarvis suma botones de Pausa y Siguiente (útil porque con música sonando Jarvis no escucha).
-- **Palabra de activación propia** (en la app, además de "Jarvis") y **voz natural** con Gemini TTS ("Jarvis, voz natural" / "voz del sistema"). Si el servidor falla, vuelve sola a la voz del sistema.
-- **Cámara:** "¿qué es esto?" saca una foto con la cámara trasera y Gemini la describe. La foto se reduce a 1024 px, se envía a tu servidor y no se guarda en el historial (solo el texto).
-
-### Permisos nuevos
-
-Contactos, llamadas, cámara, SMS y ubicación se piden con el botón **5** de *Configuración inicial*. "¿Qué suena?" usa el acceso a notificaciones (botón **6**). La cámara por voz necesita también el permiso de "mostrar sobre otras apps".
-
-### Servidor
-
-`/chat` ahora acepta `now` y `image` y devuelve `actions`. Nuevo `POST /tts` (variables opcionales `GEMINI_TTS_MODEL` y `GEMINI_TTS_VOICE`). El límite pasó a 90 pedidos por minuto por IP porque cada frase con voz natural es un pedido.
-
-### Notas de esta versión
-
-- Las órdenes en modo manos libres con música sonando siguen requiriendo el botón "Hablar" de la notificación.
-- Android no deja a una app encender o apagar Wi-Fi o Bluetooth por su cuenta; "abre wifi" abre los ajustes.
-- Esta versión no fue compilada en el entorno donde se escribió: compilá con GitHub Actions o `gradle :app:assembleDebug` y revisá cualquier error.
+- Groq dio de baja `llama-3.3-70b-versatile` (16/08/2026) y `meta-llama/llama-4-scout-17b-16e-instruct` (17/07/2026). Los valores por defecto ahora son `openai/gpt-oss-120b` (texto y herramientas) y `qwen/qwen3.6-27b` (cámara). **Actualizá `GROQ_MODEL` y `GROQ_VISION_MODEL` en el panel de Render**: las variables que ya estén cargadas tienen prioridad sobre el código.
+- `JARVIS_ACCESS_TOKEN` ahora es **obligatorio**: sin token el servidor responde 503 (solo `ALLOW_NO_TOKEN=true` lo deja abierto, para pruebas locales). La dirección del servidor está dentro del APK, así que no debe quedar abierto.
+- Si una consulta usó búsqueda web, el servidor no devuelve llamadas, mensajes ni capturas: una página maliciosa podría intentar darle órdenes al modelo.
+- Si Groq falla al armar una llamada a herramienta (HTTP 400), se reintenta sin herramientas.
+- `/health` muestra el modelo y si el token está configurado.
